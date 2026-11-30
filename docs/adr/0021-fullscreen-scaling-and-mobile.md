@@ -21,7 +21,7 @@ recent versions). EmulatorJS 4.2.3 has its own fullscreen button, which fullscre
 `player.js: safeInsets()`. The player page has `overscroll-behavior: none`, `touch-action: none`,
 no text selection, `-webkit-touch-callout: none`, and a viewport of
 `maximum-scale=1, user-scalable=no, viewport-fit=cover`. That blocks pull-to-refresh, rubber-banding,
-long-press menus and double-tap zoom. The stage children are `#game` (EmulatorJS), `#ds-touch`
+long-press menus. Double-tap and pinch zoom are blocked by `frontend/js/zoom-guard.js` as well (see Changelog), because iOS Safari ignores those two settings for them. The stage children are `#game` (EmulatorJS), `#ds-touch`
 (ADR-0022), `#controls`, the HUD and its handle, the boot overlay and the iOS hint.
 
 ### `frontend/js/fullscreen.js`: the only fullscreen state machine
@@ -138,3 +138,4 @@ backgrounding, HUD wiring), `frontend/css/player.css`, `frontend/pages/play.html
   stretch; EmulatorJS scroll pin; pre-start title card; HUD handle placement by orientation.
 - 2026-11-30: added the fast-forward HUD toggle and graphics upscaling. Upscaling uses EmulatorJS' `shader` setting; while a shader is on, the canvas uses `image-rendering: auto` (`.stage[data-upscale="on"]`) so the browser does not re-pixelate the filtered image.
 - 2026-11-30: **Safari: native fullscreen targets `document.documentElement`, not `#stage`.** On real Safari (macOS 27.2) the game went white right after "Power on" (which auto-enters fullscreen), while Chrome and Playwright's WebKit (where fullscreen is emulated) were fine. The stage already covers the viewport, so fullscreening the document looks identical and keeps the WebGL canvas out of the top layer. Other browsers still fullscreen the stage. The stage's `view-transition-name` is also dropped after `pagereveal` (or after 1.5 s), so it is only present while a transition can use it. Not yet confirmed on real Safari at the time of writing; if it recurs, check this first.
+- 2026-11-30: **iOS Safari double-tap zoom fix.** Safari ignores `user-scalable=no` and did not honour `touch-action: none` for double-tap zoom, so a double tap anywhere (even on a button) zoomed the page. Added `frontend/js/zoom-guard.js` (imported by the player, library and login modules): it cancels a `touchend` that follows another within 350 ms (so the second tap's synthesized click is dropped too) and cancels the Safari `gesturestart/change/end` pinch events. `base.css` also sets `touch-action: manipulation` on every element, since the effective value stops at scroll containers such as the EmulatorJS parent. Inputs, textareas and selects are exempt. Native fullscreen is unavailable on iPhone Safari; the supported route is Add to Home Screen (the existing `ios-hint`).

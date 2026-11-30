@@ -23,6 +23,7 @@ import { Hud } from "./hud.js";
 import { DsTouch, coreLayoutName, dsVideo, bottomScreenRect, CORE_DIMS } from "./ds-touch.js";
 import { powerOff, installViewTransitionGuards } from "./transitions.js";
 import { openSettings } from "./settings-panel.js";
+import "./zoom-guard.js";
 
 settings.applyDocumentPrefs();
 installViewTransitionGuards();

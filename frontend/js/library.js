@@ -5,6 +5,7 @@ import { openSettings } from "./settings-panel.js";
 import { toast } from "./toast.js";
 import { sounds } from "./sounds.js";
 import { launchCartridge, returnToShelf, installViewTransitionGuards } from "./transitions.js";
+import "./zoom-guard.js";
 
 applyDocumentPrefs();
 installViewTransitionGuards();

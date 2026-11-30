@@ -1,6 +1,7 @@
 import { request } from "./api.js";
 import { applyDocumentPrefs } from "./settings.js";
 import { sounds } from "./sounds.js";
+import "./zoom-guard.js";
 
 applyDocumentPrefs();
 
