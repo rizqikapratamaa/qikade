@@ -28,3 +28,8 @@ dist/
 frontend/vendor/
 *.tsbuildinfo
 .DS_Store
+
+# Playwright
+.e2e-data/
+test-results/
+playwright-report/

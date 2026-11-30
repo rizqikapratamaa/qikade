@@ -16,3 +16,9 @@ frontend/vendor
 *.bin
 *.cue
 *.chd
+frontend/test
+e2e
+.e2e-data
+test-results
+playwright-report
+playwright.config.js
