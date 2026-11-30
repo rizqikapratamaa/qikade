@@ -31,6 +31,8 @@ desktop want different layouts and control sizes.
 | `ds.layout` | `auto` | auto, stacked, side, bigBottom |
 | `ds.swap` | `false` | bool |
 | `state.slot` | `"1"` | 1-9, the cloud slot used by the HUD and menu |
+| `speed.ff` | `"2.0"` | `2.0`, `3.0`, `4.0`: the fast-forward ratio |
+| `video.upscale` | `disabled` | `disabled` (sharp pixels), `2xScaleHQ.glslp`, `4xScaleHQ.glslp`, `crt-easymode.glslp`, `crt-aperture.glslp` |
 | `scaling.<system>` | `fit` | fit, integer, stretch (DS: fit, integer) |
 | `hint.ios` | `false` | the iOS hint was dismissed |
 
@@ -65,3 +67,4 @@ desktop want different layouts and control sizes.
 - 2026-11-30: proposed.
 - 2026-11-30: implemented and accepted. Added `state.slot` and `hint.ios`; motion uses
   `system | reduce`.
+- 2026-11-30: added `speed.ff` (fast-forward 2×/3×/4×) and `video.upscale` (graphics upscaling via EmulatorJS' bundled shaders) to the settings dialog.

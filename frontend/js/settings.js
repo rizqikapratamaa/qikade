@@ -15,6 +15,8 @@ export const DEFAULTS = Object.freeze({
   "ds.layout": "auto", // auto | stacked | side | bigBottom
   "ds.swap": false,
   "state.slot": "1",
+  "speed.ff": "2.0", // fast-forward ratio: 2.0 | 3.0 | 4.0
+  "video.upscale": "disabled", // EmulatorJS shader name, or "disabled" for sharp pixels
   "hint.ios": false, // iOS "Add to Home Screen" hint dismissed
   // scaling.<system>: fit | integer | stretch (default fit)
 });

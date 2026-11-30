@@ -219,6 +219,8 @@ function onGameStart() {
   } catch {
     /* settings menu not ready */
   }
+  applySpeedAndVideo();
+  setFastForward(false); // never resume a session in fast-forward
   request(`/api/roms/${rom.id}/played`, { method: "POST" }).catch(() => {});
   setInterval(() => {
     if (!sync.conflict) {
@@ -400,6 +402,23 @@ function placeDsOverlay() {
   Object.assign(dsOverlay.style, { left: `${b.left - sr.left}px`, top: `${b.top - sr.top}px`, width: `${b.width}px`, height: `${b.height}px` });
 }
 
+// ---------- fast-forward and upscaling (EmulatorJS "ff-ratio", "fastForward", "shader" settings) ----------
+
+function applySpeedAndVideo() {
+  if (!started) return;
+  setCoreOption("ff-ratio", String(settings.get("speed.ff")));
+  setCoreOption("shader", String(settings.get("video.upscale")));
+  stage.dataset.upscale = settings.get("video.upscale") === "disabled" ? "off" : "on";
+}
+
+function setFastForward(on) {
+  if (!started) return;
+  setCoreOption("fastForward", on ? "enabled" : "disabled");
+  const btn = document.getElementById("hud-ff");
+  btn.setAttribute("aria-pressed", String(on));
+  btn.title = on ? `Fast-forward ${Number(settings.get("speed.ff"))}× (on)` : `Fast-forward ${Number(settings.get("speed.ff"))}×`;
+}
+
 function setCoreOption(name, value) {
   try {
     emu.changeSettingOption(name, value);
@@ -551,6 +570,12 @@ act("hud-layout", () => {
   settings.set("ds.layout", order[(order.indexOf(cur) + 1) % order.length]);
 });
 act("hud-swap", () => settings.set("ds.swap", !settings.get("ds.swap")));
+act("hud-ff", () => setFastForward(document.getElementById("hud-ff").getAttribute("aria-pressed") !== "true"));
+settings.subscribe("speed.ff", () => {
+  applySpeedAndVideo();
+  setFastForward(document.getElementById("hud-ff").getAttribute("aria-pressed") === "true");
+});
+settings.subscribe("video.upscale", applySpeedAndVideo);
 for (const k of ["ds.layout", "ds.swap", "controls.size", "controls.leftHanded"]) settings.subscribe(k, scheduleLayout);
 
 fullscreen.init(stage, { orientationFor: () => (isDs ? (dsCore === "Top/Bottom" || dsCore === "Bottom/Top" ? "portrait" : "landscape") : "landscape") });

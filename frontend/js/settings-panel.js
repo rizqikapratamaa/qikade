@@ -28,6 +28,15 @@ function range(key, min, max, step) {
   return r;
 }
 
+/** EmulatorJS 4.2.3 bundled shaders (data/src/shaders.js, applied with the "shader" setting). */
+export const UPSCALE_OPTIONS = [
+  ["disabled", "Off (sharp pixels)"],
+  ["2xScaleHQ.glslp", "2× HQ smoothing"],
+  ["4xScaleHQ.glslp", "4× HQ smoothing"],
+  ["crt-easymode.glslp", "CRT"],
+  ["crt-aperture.glslp", "CRT aperture"],
+];
+
 let dialog = null;
 
 export function openSettings() {
@@ -44,6 +53,12 @@ export function openSettings() {
       row("Interface sounds", "Short synthesized clicks. Never during play.", toggle("sounds")),
       el("h3", { class: "setting-group" }, "Playing"),
       row("Fullscreen on start", "Enter fullscreen when you power on a game.", toggle("autoFullscreen")),
+      row("Fast-forward speed", "Used by the ⏩ button while playing.", select("speed.ff", [["2.0", "2×"], ["3.0", "3×"], ["4.0", "4×"]])),
+      row(
+        "Graphics upscaling",
+        "Smoothing filters run on the GPU; Off keeps sharp pixels.",
+        select("video.upscale", UPSCALE_OPTIONS),
+      ),
       row("DS screen layout", "Auto: stacked in portrait, side by side in landscape.", select("ds.layout", [["auto", "Auto"], ["stacked", "Stacked"], ["side", "Side by side"], ["bigBottom", "Large touch screen"]])),
       row("Swap DS screens", null, toggle("ds.swap")),
       el("h3", { class: "setting-group" }, "Touch controls"),

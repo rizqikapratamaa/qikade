@@ -36,3 +36,4 @@ Each item above gets its own Accepted ADR when built. This one is then marked
 
 - 2026-11-30: proposed; carried over from the "Phase 2 hooks" section of the old `docs/DECISIONS.md`.
 - 2026-11-30 (frontend revamp): DS moved out of Phase 2: enabled by default and handled by ADR-0022. N64 and PS1 remain here.
+- 2026-11-30: when N64 (or analog PS1 games) is enabled, `controls.js` needs a virtual analog stick sending RetroPad analog inputs 16-19 (as EmulatorJS' own N64 layout does), plus C buttons 20-23 for N64. Today no enabled system has an analog stick.

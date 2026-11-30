@@ -89,7 +89,8 @@ standalone. Dismissal is stored as `hint.ios` (ADR-0023).
 ### HUD (`frontend/js/hud.js`)
 
 A compact top-right toolbar with: power/exit, the **sync LED chip**, save state and load state (to
-the current cloud slot), mute, scaling (Fit/1:1/Fill), the DS layout (Stack/Side/Big) and swap
+the current cloud slot), mute, **fast-forward** (a toggle at the `speed.ff` ratio; always off when a
+game starts), scaling (Fit/1:1/Fill), the DS layout (Stack/Side/Big) and swap
 buttons, fullscreen, and "More" (the menu with the slot select, resume last session, sync now,
 settings, and back to the shelf).
 
@@ -135,3 +136,4 @@ backgrounding, HUD wiring), `frontend/css/player.css`, `frontend/pages/play.html
 - 2026-11-30: proposed.
 - 2026-11-30: implemented and accepted. Auto-fullscreen hooked on `start-clicked`; DS excluded from
   stretch; EmulatorJS scroll pin; pre-start title card; HUD handle placement by orientation.
+- 2026-11-30: added the fast-forward HUD toggle and graphics upscaling. Upscaling uses EmulatorJS' `shader` setting; while a shader is on, the canvas uses `image-rendering: auto` (`.stage[data-upscale="on"]`) so the browser does not re-pixelate the filtered image.
