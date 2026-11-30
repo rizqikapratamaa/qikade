@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
@@ -89,6 +90,19 @@ export async function buildApp(config: Config, opts: { logger?: boolean } = {}):
 
   // ---- pages ----
   const pagesDir = path.join(config.frontendDir, "pages");
+  // Content hash of the page JS/CSS. Pages reference /v/<hash>/js|css/... (rewritten below), so each
+  // deploy gets new URLs: Cloudflare overrides our no-cache with its own browser TTL for static types.
+  const assetVersion = hashAssets(config.frontendDir);
+  const pageCache = new Map<string, string>();
+  function pageHtml(name: string) {
+    let html = pageCache.get(name);
+    if (html === undefined) {
+      html = fs.readFileSync(path.join(pagesDir, name), "utf8").replace(/(href|src)="\/(js|css)\//g, `$1="/v/${assetVersion}/$2/`);
+      pageCache.set(name, html);
+    }
+    return html;
+  }
+
   function page(reply: FastifyReply, name: string) {
     // no-transform: proxies/CDNs (Cloudflare Web Analytics) must not inject scripts the CSP would block.
     // Every page is cross-origin isolated (all subresources are same-origin). The player needs it for
@@ -96,7 +110,7 @@ export async function buildApp(config: Config, opts: { logger?: boolean } = {}):
     // browsing context group and cross-document view transitions can run (ADR-0007, ADR-0020).
     reply.header("Cross-Origin-Opener-Policy", "same-origin");
     reply.header("Cross-Origin-Embedder-Policy", "require-corp");
-    return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-cache, no-transform").send(fs.createReadStream(path.join(pagesDir, name)));
+    return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-cache, no-transform").send(pageHtml(name));
   }
   app.get("/login", async (request, reply) => (request.user ? reply.redirect("/") : page(reply, "login.html")));
   app.get("/", async (request, reply) => (request.user ? page(reply, "index.html") : reply.redirect("/login")));
@@ -121,6 +135,19 @@ export async function buildApp(config: Config, opts: { logger?: boolean } = {}):
     },
   });
 
+  // Page JS/CSS under the content-hashed prefix (immutable). Relative module imports stay inside it.
+  await app.register(fastifyStatic, {
+    root: config.frontendDir,
+    prefix: `/v/${assetVersion}/`,
+    decorateReply: false,
+    index: false,
+    allowedPath: (p) => p.startsWith("/js/") || p.startsWith("/css/"),
+    cacheControl: false,
+    setHeaders(res) {
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    },
+  });
+
   // EmulatorJS under a versioned path (/ejs/<version-rev>/data/...): new URLs on every EmulatorJS or
   // layout change, so it can be cached immutably by browsers and Cloudflare (ADR-0011).
   await app.register(fastifyStatic, {
@@ -140,4 +167,23 @@ export async function buildApp(config: Config, opts: { logger?: boolean } = {}):
   });
 
   return { app, db, library, store, config };
+}
+
+/** Short sha256 over frontend/js and frontend/css (names + contents), stable for a given build. */
+export function hashAssets(frontendDir: string): string {
+  const h = crypto.createHash("sha256");
+  for (const sub of ["js", "css"]) {
+    const dir = path.join(frontendDir, sub);
+    let names: string[] = [];
+    try {
+      names = fs.readdirSync(dir).sort();
+    } catch {
+      continue;
+    }
+    for (const n of names) {
+      h.update(`${sub}/${n}\0`);
+      h.update(fs.readFileSync(path.join(dir, n)));
+    }
+  }
+  return h.digest("hex").slice(0, 12);
 }

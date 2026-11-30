@@ -152,6 +152,13 @@ test("public endpoints and page redirects", async () => {
   // Every page is cross-origin isolated so library <-> player navigations share a browsing context group.
   assert.equal(loginPage.headers["cross-origin-opener-policy"], "same-origin");
   assert.equal(loginPage.headers["cross-origin-embedder-policy"], "require-corp");
+  // Page JS/CSS are referenced through a content-hashed, immutable prefix.
+  const m = /src="(\/v\/[0-9a-f]{12}\/js\/login\.js)"/.exec(loginPage.body);
+  assert.ok(m, "login.html references a versioned login.js");
+  const js = await t.app.inject({ url: m[1] });
+  assert.equal(js.statusCode, 200);
+  assert.equal(js.headers["cache-control"], "public, max-age=31536000, immutable");
+  assert.equal((await t.app.inject({ url: m[1].replace("/js/login.js", "/pages/login.html") })).statusCode, 404);
   // HTML is never served by the static handler (would bypass the auth redirect).
   assert.equal((await t.app.inject({ url: "/pages/index.html" })).statusCode, 404);
 });
