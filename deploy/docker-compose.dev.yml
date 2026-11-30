@@ -1,0 +1,26 @@
+# Local development on http://localhost:3000 with hot reload.
+# Run from this directory:  docker compose -f docker-compose.dev.yml up
+name: qikade-dev
+
+services:
+  app:
+    image: node:22-bookworm
+    working_dir: /src
+    command: sh -c "npm ci && sh scripts/fetch-emulatorjs.sh && npm run dev"
+    environment:
+      DATA_DIR: /src/data
+      ORIGIN: http://localhost:3000
+      COOKIE_SECURE: "false"
+      TRUST_PROXY: "false"
+      ENABLED_SYSTEMS: gba,gb,gbc,nes,snes,genesis
+      AUTOSAVE_STATE_SECONDS: "60"
+      LOG_LEVEL: debug
+    volumes:
+      - ..:/src
+      # Linux-built native modules must not collide with the host's node_modules.
+      - node_modules:/src/node_modules
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  node_modules:

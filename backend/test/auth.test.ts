@@ -158,6 +158,13 @@ test("player page is cross-origin isolated", async () => {
   assert.equal(res.statusCode, 200);
   assert.equal(res.headers["cross-origin-opener-policy"], "same-origin");
   assert.equal(res.headers["cross-origin-embedder-policy"], "require-corp");
+  // 'unsafe-eval' is a player-only relaxation (EmulatorJS decompression worker); never elsewhere.
+  assert.match(res.headers["content-security-policy"] as string, /'unsafe-eval'/);
+  assert.match(res.headers["content-security-policy"] as string, /'wasm-unsafe-eval'/);
+  for (const url of ["/login", "/", "/api/library", "/js/api.js"]) {
+    const other = await t.app.inject({ url, headers: { cookie } });
+    assert.doesNotMatch(other.headers["content-security-policy"] as string, /'unsafe-eval'/, url);
+  }
 });
 
 test("admin-only rescan", async () => {
