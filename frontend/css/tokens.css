@@ -1,0 +1,169 @@
+/* Qikade design tokens. Every colour, size, radius, shadow, font and motion value used by the
+ * other stylesheets comes from here (ADR-0019). Dark is the default theme; light is opt-in via
+ * [data-theme="light"] or, for the "system" setting, prefers-color-scheme. */
+
+@font-face {
+  font-family: "Chakra Petch";
+  src: url("/fonts/chakra-petch-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Chakra Petch";
+  src: url("/fonts/chakra-petch-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter-var.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* palette: warm ink, cream text, one signature accent (signal coral) */
+  --c-bg: #121016;
+  --c-bg-2: #19161f;
+  --c-surface: #211d29;
+  --c-surface-2: #2a2534;
+  --c-line: #3a3346;
+  --c-text: #f3ecdf;
+  --c-text-2: #c4bbb0;
+  --c-muted: #9a9087;
+  --c-accent: #ff6a3d;
+  --c-accent-ink: #1d0d06;
+  --c-accent-soft: rgba(255, 106, 61, 0.16);
+  --c-focus: #ffd27a;
+  --c-ok: #74e0a2;
+  --c-warn: #ffc24a;
+  --c-danger: #ff5c6c;
+  --c-shelf-top: #4a3a2c;
+  --c-shelf-face: #2e241c;
+  --c-scrim: rgba(8, 6, 10, 0.72);
+
+  /* type */
+  --font-display: "Chakra Petch", ui-sans-serif, system-ui, sans-serif;
+  --font-text: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --fs-xs: 12px;
+  --fs-sm: 13.5px;
+  --fs-md: 15px;
+  --fs-lg: 18px;
+  --fs-xl: 24px;
+  --fs-2xl: 34px;
+  --fs-hero: clamp(40px, 9vw, 76px);
+
+  /* spacing scale (4px base) */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-10: 40px;
+  --s-12: 48px;
+
+  /* radius scale */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 16px;
+  --r-pill: 999px;
+
+  /* shadows */
+  --sh-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --sh-2: 0 6px 18px rgba(0, 0, 0, 0.35);
+  --sh-3: 0 18px 44px rgba(0, 0, 0, 0.5);
+  --sh-lift: 0 22px 36px -10px rgba(0, 0, 0, 0.6);
+
+  /* motion (ADR-0020): only transform/opacity are animated */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in: cubic-bezier(0.5, 0, 0.75, 0);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --d-fast: 120ms;
+  --d-med: 220ms;
+  --d-slow: 420ms;
+
+  /* layers */
+  --z-shelf: 1;
+  --z-header: 10;
+  --z-hud: 20;
+  --z-controls: 22;
+  --z-menu: 30;
+  --z-overlay: 40;
+  --z-toast: 50;
+
+  /* touch targets */
+  --tap: 44px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --c-bg: #f6f0e6;
+  --c-bg-2: #efe7da;
+  --c-surface: #fffaf2;
+  --c-surface-2: #f1e8da;
+  --c-line: #d9ccb8;
+  --c-text: #231c16;
+  --c-text-2: #4a3f35;
+  --c-muted: #6e6156;
+  --c-accent: #c4401a;
+  --c-accent-ink: #fff6ef;
+  --c-accent-soft: rgba(196, 64, 26, 0.12);
+  --c-focus: #1f5fd1;
+  --c-ok: #1d7a46;
+  --c-warn: #8a5a00;
+  --c-danger: #b3192b;
+  --c-shelf-top: #c9a985;
+  --c-shelf-face: #a5835f;
+  --c-scrim: rgba(40, 30, 20, 0.45);
+  --sh-2: 0 6px 18px rgba(60, 40, 20, 0.16);
+  --sh-3: 0 18px 44px rgba(60, 40, 20, 0.22);
+  --sh-lift: 0 22px 36px -10px rgba(60, 40, 20, 0.35);
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] {
+    color-scheme: light;
+    --c-bg: #f6f0e6;
+    --c-bg-2: #efe7da;
+    --c-surface: #fffaf2;
+    --c-surface-2: #f1e8da;
+    --c-line: #d9ccb8;
+    --c-text: #231c16;
+    --c-text-2: #4a3f35;
+    --c-muted: #6e6156;
+    --c-accent: #c4401a;
+    --c-accent-ink: #fff6ef;
+    --c-accent-soft: rgba(196, 64, 26, 0.12);
+    --c-focus: #1f5fd1;
+    --c-ok: #1d7a46;
+    --c-warn: #8a5a00;
+    --c-danger: #b3192b;
+    --c-shelf-top: #c9a985;
+    --c-shelf-face: #a5835f;
+    --c-scrim: rgba(40, 30, 20, 0.45);
+    --sh-2: 0 6px 18px rgba(60, 40, 20, 0.16);
+    --sh-3: 0 18px 44px rgba(60, 40, 20, 0.22);
+    --sh-lift: 0 22px 36px -10px rgba(60, 40, 20, 0.35);
+  }
+}
+
+/* Per-system cartridge accents (invented; not any real console's colours). */
+:root {
+  --sys-gba: #8f7cff;
+  --sys-gb: #a7b84a;
+  --sys-gbc: #2ec4b6;
+  --sys-nes: #e0573d;
+  --sys-snes: #c46bd6;
+  --sys-genesis: #4f7be8;
+  --sys-nds: #5cc8f0;
+  --sys-n64: #f2a93b;
+  --sys-psx: #9aa3b5;
+}

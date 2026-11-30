@@ -1,0 +1,67 @@
+/* Generic cartridge silhouettes (original shapes, ADR-0019), shared by the login scene and the
+ * library shelves. The outer element keeps focus rings and shadows; the inner .cart-body is
+ * clipped to the silhouette. */
+
+.mark-body {
+  fill: var(--c-accent);
+}
+.mark-label {
+  fill: var(--c-text);
+}
+.mark-grip {
+  stroke: var(--c-bg);
+}
+
+.cart-body {
+  position: relative;
+  display: block;
+  height: 100%;
+  aspect-ratio: var(--ar, 0.9);
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--accent, var(--sys-gba)) 82%, #fff 18%), color-mix(in srgb, var(--accent, var(--sys-gba)) 62%, #000 38%));
+  clip-path: var(--clip);
+}
+/* grip ridges near the bottom edge */
+.cart-body::after {
+  content: "";
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  bottom: 6%;
+  height: 7%;
+  background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.28) 0 3px, transparent 3px 8px);
+  border-radius: 2px;
+}
+
+.cart-body[data-shape="wide"] {
+  --ar: 1.18;
+  --clip: polygon(7% 0, 93% 0, 100% 9%, 100% 100%, 0 100%, 0 9%);
+}
+.cart-body[data-shape="tall"] {
+  --ar: 0.8;
+  --clip: polygon(0 0, 78% 0, 100% 14%, 100% 100%, 0 100%);
+}
+.cart-body[data-shape="block"] {
+  --ar: 0.86;
+  --clip: polygon(0 4%, 22% 4%, 22% 0, 78% 0, 78% 4%, 100% 4%, 100% 100%, 0 100%);
+}
+.cart-body[data-shape="round"] {
+  --ar: 1.04;
+  --clip: inset(0 0 0 0 round 22% 22% 4% 4%);
+}
+.cart-body[data-shape="slab"] {
+  --ar: 0.76;
+  --clip: polygon(12% 0, 88% 0, 100% 7%, 100% 100%, 0 100%, 0 7%);
+}
+.cart-body[data-shape="mini"] {
+  --ar: 0.94;
+  --clip: polygon(16% 0, 100% 0, 100% 100%, 0 100%, 0 16%);
+}
+.cart-body[data-shape="wing"] {
+  --ar: 1.1;
+  --clip: polygon(0 0, 100% 0, 92% 100%, 8% 100%);
+}
+.cart-body[data-shape="disc"] {
+  --ar: 1;
+  --clip: inset(0 0 0 0 round 6%);
+}

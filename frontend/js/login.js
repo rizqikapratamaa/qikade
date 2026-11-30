@@ -1,8 +1,19 @@
 import { request } from "./api.js";
+import { applyDocumentPrefs } from "./settings.js";
+import { sounds } from "./sounds.js";
+
+applyDocumentPrefs();
 
 const form = document.getElementById("login-form");
 const error = document.getElementById("login-error");
 const button = form.querySelector("button");
+const scene = document.querySelector(".scene");
+
+/** Stop the animated scene for good: no animation keeps running after sign-in. */
+function stopScene() {
+  scene.classList.add("is-stopped");
+  setTimeout(() => scene.remove(), 450);
+}
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -15,7 +26,11 @@ form.addEventListener("submit", async (e) => {
       redirectOn401: false,
     });
     if (res.ok) {
-      location.href = "/";
+      stopScene();
+      button.classList.add("is-on");
+      sounds.login();
+      document.querySelector(".login-card").classList.add("is-leaving");
+      setTimeout(() => location.assign("/"), 220);
       return;
     }
     const body = await res.json().catch(() => ({}));
@@ -24,11 +39,10 @@ form.addEventListener("submit", async (e) => {
     } else if (res.status === 401) {
       error.textContent = "Wrong username or password.";
     } else {
-      error.textContent = `Login failed (${res.status}).`;
+      error.textContent = `Sign-in failed (${res.status}).`;
     }
   } catch {
     error.textContent = "Network error. Are you online?";
-  } finally {
-    button.disabled = false;
   }
+  button.disabled = false;
 });

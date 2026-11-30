@@ -1,18 +1,54 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0d12">
+  <meta name="theme-color" content="#121016">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Qikade">
   <title>Sign in · Qikade</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="/css/app.css">
+  <link rel="preload" href="/fonts/chakra-petch-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/carts.css">
+  <link rel="stylesheet" href="/css/login.css">
 </head>
 <body class="login-page">
+  <div class="scene" aria-hidden="true">
+    <div class="scene-glow"></div>
+    <div class="scene-floor"></div>
+    <div class="scene-belt">
+      <span class="cart-body" data-shape="tall" style="--accent: var(--sys-gb)"></span>
+      <span class="cart-body" data-shape="wide" style="--accent: var(--sys-gba)"></span>
+      <span class="cart-body" data-shape="block" style="--accent: var(--sys-nes)"></span>
+      <span class="cart-body" data-shape="mini" style="--accent: var(--sys-nds)"></span>
+      <span class="cart-body" data-shape="round" style="--accent: var(--sys-snes)"></span>
+      <span class="cart-body" data-shape="slab" style="--accent: var(--sys-genesis)"></span>
+      <span class="cart-body" data-shape="tall" style="--accent: var(--sys-gbc)"></span>
+      <span class="cart-body" data-shape="wing" style="--accent: var(--sys-n64)"></span>
+      <span class="cart-body" data-shape="tall" style="--accent: var(--sys-gb)"></span>
+      <span class="cart-body" data-shape="wide" style="--accent: var(--sys-gba)"></span>
+      <span class="cart-body" data-shape="block" style="--accent: var(--sys-nes)"></span>
+      <span class="cart-body" data-shape="mini" style="--accent: var(--sys-nds)"></span>
+      <span class="cart-body" data-shape="round" style="--accent: var(--sys-snes)"></span>
+      <span class="cart-body" data-shape="slab" style="--accent: var(--sys-genesis)"></span>
+      <span class="cart-body" data-shape="tall" style="--accent: var(--sys-gbc)"></span>
+      <span class="cart-body" data-shape="wing" style="--accent: var(--sys-n64)"></span>
+    </div>
+    <div class="scene-shelf"></div>
+  </div>
+
   <main class="login-card">
-    <h1 class="wordmark wordmark-lg"><span class="mark" aria-hidden="true"></span>Qikade</h1>
+    <h1 class="wordmark wordmark-lg">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path class="mark-body" d="M7 4h13l5 5v17a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V4z"/><rect class="mark-label" x="10" y="8" width="11" height="8.5" rx="1.2"/><path class="mark-grip" d="M11.5 21.5v3M14.5 21.5v3M17.5 21.5v3M20.5 21.5v3" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <span>Qikade</span>
+    </h1>
+    <p class="tagline">Your private shelf of cartridges.</p>
     <form id="login-form" autocomplete="on">
       <label>Username
         <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="32" autofocus>
@@ -20,10 +56,10 @@
       <label>Password
         <input name="password" type="password" autocomplete="current-password" required maxlength="1024">
       </label>
-      <button type="submit" class="btn btn-primary">Sign in</button>
+      <button type="submit" class="btn btn-primary btn-power"><span class="power-led" aria-hidden="true"></span>Power on</button>
       <p id="login-error" class="form-error" role="alert"></p>
     </form>
-    <p class="muted small">Private arcade. Accounts are invite-only.</p>
+    <p class="muted fine">Invite only. Ask the shelf owner for an account.</p>
   </main>
   <script type="module" src="/js/login.js"></script>
 </body>

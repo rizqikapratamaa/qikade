@@ -1,73 +1,190 @@
 import { getJson, postJson, logout, el, timeAgo } from "./api.js";
+import { applyDocumentPrefs, reducedMotion } from "./settings.js";
+import { systemUi } from "./systems.js";
+import { openSettings } from "./settings-panel.js";
+import { toast } from "./toast.js";
+import { sounds } from "./sounds.js";
+import { launchCartridge, returnToShelf, installViewTransitionGuards } from "./transitions.js";
 
-const SYSTEM_HUE = { gba: 265, gb: 95, gbc: 175, nes: 0, snes: 285, genesis: 215, nds: 200, n64: 140, psx: 230 };
+applyDocumentPrefs();
+installViewTransitionGuards();
 
 const main = document.getElementById("library");
 const search = document.getElementById("search");
-const status = document.getElementById("library-status");
 document.getElementById("logout").addEventListener("click", logout);
+document.getElementById("open-settings").addEventListener("click", openSettings);
 
 let data = { systems: [], roms: [] };
+let rendered = false;
 
-function initials(title) {
-  const words = title.replace(/[^A-Za-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
-  return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || "?").slice(0, 2)).toUpperCase();
+function cartLabel(rom) {
+  const parts = [rom.title, systemUi(rom.system).tag];
+  if (rom.hasSram) parts.push("cloud save");
+  if (rom.stateSlots.length) parts.push(`${rom.stateSlots.length} save state${rom.stateSlots.length > 1 ? "s" : ""}`);
+  if (rom.lastPlayedAt) parts.push(`played ${timeAgo(rom.lastPlayedAt)}`);
+  return parts.join(", ");
 }
 
-function card(rom) {
-  const hue = SYSTEM_HUE[rom.system] ?? 220;
-  const badges = [];
-  if (rom.hasSram) badges.push(el("span", { class: "badge badge-cloud", title: "Cloud save" }, "☁ Save"));
-  if (rom.stateSlots.length) badges.push(el("span", { class: "badge", title: `States: ${rom.stateSlots.join(", ")}` }, `${rom.stateSlots.length} state${rom.stateSlots.length > 1 ? "s" : ""}`));
-  return el(
+function cart(rom, index) {
+  const ui = systemUi(rom.system);
+  const meta = [];
+  if (rom.hasSram) meta.push(el("span", { class: "led" }, "Cloud save"));
+  if (rom.stateSlots.length) meta.push(el("span", {}, `${rom.stateSlots.length} state${rom.stateSlots.length > 1 ? "s" : ""}`));
+  if (!meta.length && rom.lastPlayedAt) meta.push(el("span", {}, timeAgo(rom.lastPlayedAt)));
+  const a = el(
     "a",
-    { class: "card", href: `/play/${rom.id}`, style: `--hue:${hue}` },
-    el("div", { class: "card-art", "aria-hidden": "true" }, el("span", {}, initials(rom.title))),
+    { class: "cart", href: `/play/${rom.id}`, "data-id": rom.id, "aria-label": cartLabel(rom), style: `--i:${index}; --accent: var(--sys-${rom.system}, var(--c-muted))` },
+    el("span", { class: "cart-shadow", "aria-hidden": "true" }),
     el(
-      "div",
-      { class: "card-body" },
-      el("div", { class: "card-title" }, rom.title),
-      el("div", { class: "card-meta" }, rom.systemLabel, rom.lastPlayedAt ? ` · ${timeAgo(rom.lastPlayedAt)}` : ""),
-      badges.length ? el("div", { class: "badges" }, badges) : null,
+      "span",
+      { class: "cart-tilt", "aria-hidden": "true" },
+      el(
+        "span",
+        { class: "cart-body", "data-shape": ui.shape },
+        el("span", { class: "cart-label" }, el("span", { class: "cart-tag" }, ui.tag), el("span", { class: "cart-title" }, rom.title)),
+      ),
     ),
+    el("span", { class: "cart-meta", "aria-hidden": "true" }, meta),
+  );
+  a.dataset.search = `${rom.title} ${rom.filename} ${ui.tag}`.toLowerCase();
+  return a;
+}
+
+function shelf(title, roms, { cls = "", startIndex = 0 } = {}) {
+  const id = `shelf-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  return el(
+    "section",
+    { class: `shelf ${cls}`, "aria-labelledby": id },
+    el("div", { class: "shelf-head" }, el("h2", { id }, title), el("span", { class: "count" }, `${roms.length} cartridge${roms.length === 1 ? "" : "s"}`)),
+    el("div", { class: "shelf-row", role: "list" }, roms.map((r, i) => {
+      const c = cart(r, startIndex + i);
+      c.setAttribute("role", "listitem");
+      return c;
+    })),
+    el("div", { class: "plank", "aria-hidden": "true" }),
+  );
+}
+
+function emptyState() {
+  return el(
+    "div",
+    { class: "empty" },
+    el("span", { class: "cart-body", "data-shape": "block", "aria-hidden": "true" }),
+    el("h2", {}, "The shelf is empty."),
+    el("p", {}, "Drop a ROM in ", el("code", {}, "data/roms/<system>/"), " on the server. It shows up here a few seconds later."),
   );
 }
 
 function render() {
-  const q = search.value.trim().toLowerCase();
-  const roms = q ? data.roms.filter((r) => r.title.toLowerCase().includes(q) || r.filename.toLowerCase().includes(q)) : data.roms;
   main.replaceChildren();
-
+  main.removeAttribute("aria-busy");
   if (!data.roms.length) {
-    main.append(
-      el(
-        "div",
-        { class: "empty" },
-        el("h2", {}, "No games yet"),
-        el("p", {}, "Copy ROMs to ", el("code", {}, "data/roms/<system>/"), " on the server. New files are picked up automatically, or an admin can trigger a rescan."),
-      ),
-    );
+    main.append(emptyState());
     return;
   }
-
-  const recent = q ? [] : data.roms.filter((r) => r.lastPlayedAt).sort((a, b) => b.lastPlayedAt - a.lastPlayedAt).slice(0, 6);
+  let i = 0;
+  const recent = data.roms.filter((r) => r.lastPlayedAt).sort((a, b) => b.lastPlayedAt - a.lastPlayedAt).slice(0, 8);
   if (recent.length) {
-    main.append(el("section", { class: "shelf" }, el("h2", {}, "Continue"), el("div", { class: "grid grid-continue" }, recent.map(card))));
+    main.append(shelf("Continue", recent, { cls: "shelf-continue", startIndex: i }));
+    i += recent.length;
   }
   for (const sys of data.systems) {
-    const list = roms.filter((r) => r.system === sys.id);
+    const list = data.roms.filter((r) => r.system === sys.id);
     if (!list.length) continue;
-    main.append(el("section", { class: "shelf" }, el("h2", {}, sys.label, el("span", { class: "count" }, String(list.length))), el("div", { class: "grid" }, list.map(card))));
+    main.append(shelf(systemUi(sys.id).tag, list, { startIndex: i }));
+    i += list.length;
   }
-  if (q && !roms.length) main.append(el("p", { class: "empty" }, `Nothing matches “${search.value}”.`));
+  main.append(el("p", { class: "empty no-results", hidden: true }, "No cartridge matches that search."));
+  if (!rendered && !reducedMotion()) {
+    main.classList.add("is-entering");
+    setTimeout(() => main.classList.remove("is-entering"), 1200);
+  }
+  rendered = true;
 }
 
-search.addEventListener("input", render);
+function applySearch() {
+  const q = search.value.trim().toLowerCase();
+  let any = false;
+  for (const s of main.querySelectorAll(".shelf")) {
+    let visible = 0;
+    for (const c of s.querySelectorAll(".cart")) {
+      const show = !q || c.dataset.search.includes(q);
+      c.hidden = !show;
+      if (show) visible++;
+    }
+    s.hidden = visible === 0;
+    if (visible) any = true;
+  }
+  const none = main.querySelector(".no-results");
+  if (none) none.hidden = any;
+}
+search.addEventListener("input", applySearch);
 document.addEventListener("keydown", (e) => {
-  if (e.key === "/" && document.activeElement !== search) {
+  if (e.key === "/" && document.activeElement !== search && !e.target.closest?.("dialog")) {
     e.preventDefault();
     search.focus();
   }
+});
+
+// Arrow keys move between cartridges on a shelf, and between shelves with up/down.
+main.addEventListener("keydown", (e) => {
+  const current = e.target.closest?.(".cart");
+  if (!current) return;
+  const carts = [...current.parentElement.querySelectorAll(".cart:not([hidden])")];
+  const shelves = [...main.querySelectorAll(".shelf:not([hidden])")];
+  let next = null;
+  if (e.key === "ArrowRight") next = carts[carts.indexOf(current) + 1];
+  else if (e.key === "ArrowLeft") next = carts[carts.indexOf(current) - 1];
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const s = shelves[shelves.indexOf(current.closest(".shelf")) + (e.key === "ArrowDown" ? 1 : -1)];
+    next = s?.querySelector(".cart:not([hidden])");
+  }
+  if (next) {
+    e.preventDefault();
+    next.focus();
+    next.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+});
+
+// Pointer tilt: throttled to one style write per frame, transform-only, mouse/pen with hover only.
+let tiltFrame = 0;
+let tiltTarget = null;
+let tiltEvent = null;
+const canHover = matchMedia("(hover: hover)").matches;
+main.addEventListener("pointermove", (e) => {
+  if (!canHover || reducedMotion() || e.pointerType === "touch") return;
+  tiltTarget = e.target.closest?.(".cart");
+  tiltEvent = e;
+  if (!tiltFrame) {
+    tiltFrame = requestAnimationFrame(() => {
+      tiltFrame = 0;
+      if (!tiltTarget) return;
+      const r = tiltTarget.getBoundingClientRect();
+      const px = (tiltEvent.clientX - r.left) / r.width - 0.5;
+      const py = (tiltEvent.clientY - r.top) / r.height - 0.5;
+      tiltTarget.style.setProperty("--ry", `${(px * 16).toFixed(2)}deg`);
+      tiltTarget.style.setProperty("--rx", `${(-py * 12).toFixed(2)}deg`);
+    });
+  }
+});
+main.addEventListener("pointerout", (e) => {
+  const c = e.target.closest?.(".cart");
+  if (c && !c.contains(e.relatedTarget)) {
+    c.style.removeProperty("--rx");
+    c.style.removeProperty("--ry");
+  }
+});
+
+// Launch sequence on activation (click, Enter). Modified clicks keep normal link behaviour.
+main.addEventListener("click", (e) => {
+  const c = e.target.closest?.(".cart");
+  if (!c || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  sounds.tick();
+  launchCartridge(c, c.getAttribute("href"), () => {
+    sounds.insert();
+    setTimeout(sounds.power, 160);
+  });
 });
 
 async function load() {
@@ -76,10 +193,15 @@ async function load() {
     document.getElementById("whoami").textContent = me.username;
     if (me.isAdmin) document.getElementById("rescan").hidden = false;
     data = lib;
-    status.textContent = "";
     render();
-  } catch (err) {
-    status.textContent = "Could not load the library. Retrying…";
+    applySearch();
+    const from = new URLSearchParams(location.search).get("from");
+    if (from) {
+      history.replaceState(null, "", "/");
+      returnToShelf(main.querySelector(`.cart[data-id="${CSS.escape(from)}"]`));
+    }
+  } catch {
+    toast("Could not load the shelf. Retrying…", { type: "warn" });
     setTimeout(load, 5000);
   }
 }
@@ -87,13 +209,13 @@ async function load() {
 document.getElementById("rescan").addEventListener("click", async (e) => {
   const btn = e.currentTarget;
   btn.disabled = true;
-  status.textContent = "Scanning…";
   try {
     const r = await postJson("/api/admin/rescan", {});
-    status.textContent = `Scan done: ${r.added} added, ${r.updated} updated, ${r.removed} removed.`;
+    toast(`Scan done: ${r.added} added, ${r.updated} updated, ${r.removed} removed.`, { type: "ok" });
+    rendered = true;
     await load();
   } catch {
-    status.textContent = "Rescan failed.";
+    toast("Rescan failed.", { type: "error" });
   } finally {
     btn.disabled = false;
   }
