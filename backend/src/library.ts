@@ -27,6 +27,18 @@ export function extOf(filename: string): string {
   return path.extname(filename).slice(1).toLowerCase();
 }
 
+// Optional cover art the owner copies in, like ROMs (never part of the repo): data/covers/<system>/<ROM basename>.<ext>
+const COVER_EXTS = ["jpg", "jpeg", "png", "webp"];
+export const COVER_MAX = 5 * 1024 * 1024;
+
+/** Content type from the file's magic bytes, or null when it is not an image we serve. */
+export function imageType(head: Buffer): string | null {
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return "image/jpeg";
+  if (head.length >= 8 && head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (head.length >= 12 && head.toString("latin1", 0, 4) === "RIFF" && head.toString("latin1", 8, 12) === "WEBP") return "image/webp";
+  return null;
+}
+
 export interface ScanResult {
   added: number;
   updated: number;
@@ -157,6 +169,33 @@ export class Library {
     return path.join(this.config.romsDir, rom.system, rom.filename);
   }
 
+  /** Cover files of one system, keyed by lower-case basename. Names come from a directory listing only. */
+  covers(system: string): Map<string, { file: string; mtimeMs: number }> {
+    const out = new Map<string, { file: string; mtimeMs: number }>();
+    const dir = path.join(this.config.coversDir, system);
+    let names: string[];
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      return out;
+    }
+    for (const n of names) {
+      const ext = extOf(n);
+      if (!COVER_EXTS.includes(ext) || !SAFE_NAME_RE.test(n)) continue;
+      try {
+        const st = fs.statSync(path.join(dir, n));
+        if (st.isFile() && st.size > 0 && st.size <= COVER_MAX) out.set(n.slice(0, -(ext.length + 1)).toLowerCase(), { file: path.join(dir, n), mtimeMs: Math.floor(st.mtimeMs) });
+      } catch {
+        /* vanished */
+      }
+    }
+    return out;
+  }
+
+  coverFor(rom: RomRow, covers = this.covers(rom.system)) {
+    return covers.get(rom.filename.replace(/\.[^.]+$/, "").toLowerCase()) ?? null;
+  }
+
   listBios(system: string): string[] {
     const sys = SYSTEMS[system];
     if (!sys || !this.config.enabledSystems.includes(system)) return [];
@@ -229,9 +268,10 @@ export function registerLibraryRoutes(app: FastifyInstance, db: DB, config: Conf
     };
   }
 
-  function publicRom(rom: RomRow, userId: number, lastPlayedAt: number | null) {
+  function publicRom(rom: RomRow, userId: number, lastPlayedAt: number | null, covers?: Map<string, { file: string; mtimeMs: number }>) {
     const sys = SYSTEMS[rom.system];
     const ext = extOf(rom.filename);
+    const cover = library.coverFor(rom, covers);
     return {
       id: rom.id,
       title: rom.title,
@@ -244,6 +284,7 @@ export function registerLibraryRoutes(app: FastifyInstance, db: DB, config: Conf
       // Name the file by its content hash: unique cache key in EmulatorJS' ROM cache and a
       // predictable in-emulator save path (/data/saves/<id>.srm). Extension drives core detection.
       fileUrl: `/api/roms/${rom.id}/file/${rom.id}.${ext}`,
+      coverUrl: cover ? `/api/roms/${rom.id}/cover?v=${cover.mtimeMs}` : null,
       lastPlayedAt,
       ...summarize(userId, rom.id),
     };
@@ -260,9 +301,10 @@ export function registerLibraryRoutes(app: FastifyInstance, db: DB, config: Conf
          ORDER BY r.title COLLATE NOCASE`,
       )
       .all(user.id, ...enabled) as (RomRow & { last_played_at: number | null })[];
+    const covers = new Map(enabled.map((id) => [id, library.covers(id)]));
     return {
       systems: enabled.map((id) => ({ id, label: SYSTEMS[id].label })),
-      roms: rows.map((r) => publicRom(r, user.id, r.last_played_at)),
+      roms: rows.map((r) => publicRom(r, user.id, r.last_played_at, covers.get(r.system))),
     };
   });
 
@@ -293,6 +335,17 @@ export function registerLibraryRoutes(app: FastifyInstance, db: DB, config: Conf
     } catch {
       return reply.code(404).send({ error: "not_found" });
     }
+  });
+
+  app.get("/api/roms/:id/cover", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const rom = library.get(id);
+    const cover = rom ? library.coverFor(rom) : null;
+    if (!cover) return reply.code(404).send({ error: "no_cover" });
+    const data = await fsp.readFile(cover.file);
+    const type = imageType(data);
+    if (!type) return reply.code(404).send({ error: "no_cover" });
+    return reply.type(type).header("Cache-Control", "private, max-age=86400").send(data);
   });
 
   app.post("/api/roms/:id/played", async (request, reply) => {

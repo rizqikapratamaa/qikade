@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { setup, addUser, login, addRom } from "./helpers.js";
-import { titleFromFilename } from "../src/library.js";
+import { titleFromFilename, imageType } from "../src/library.js";
 
 let t: Awaited<ReturnType<typeof setup>>;
 let cookie: string;
@@ -159,4 +159,35 @@ test("played is recorded per user and shows up in the library", async () => {
   assert.equal(res.statusCode, 200);
   const lib = (await t.app.inject({ url: "/api/library", headers: { cookie } })).json();
   assert.ok(lib.roms[0].lastPlayedAt > 0);
+});
+
+test("covers: optional per-ROM art from data/covers/<system>/<rom basename>.<ext>", async () => {
+  const lib0 = (await t.app.inject({ url: "/api/library", headers: { cookie } })).json();
+  assert.equal(lib0.roms.find((r: { id: string }) => r.id === romId).coverUrl, null);
+  assert.equal((await t.app.inject({ url: `/api/roms/${romId}/cover`, headers: { cookie } })).statusCode, 404);
+
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(200)]);
+  fs.mkdirSync(path.join(t.config.coversDir, "gba"), { recursive: true });
+  fs.writeFileSync(path.join(t.config.coversDir, "gba", "Pokemon - Emerald Version (USA, Europe).JPG"), jpeg);
+  const lib = (await t.app.inject({ url: "/api/library", headers: { cookie } })).json();
+  const url = lib.roms.find((r: { id: string }) => r.id === romId).coverUrl;
+  assert.match(url, new RegExp(`^/api/roms/${romId}/cover\\?v=\\d+$`));
+  const res = await t.app.inject({ url, headers: { cookie } });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.headers["content-type"], "image/jpeg");
+  assert.ok(res.rawPayload.equals(jpeg));
+  assert.equal((await t.app.inject({ url })).statusCode, 401); // never public
+
+  // Not an image (wrong magic bytes) -> not served.
+  fs.writeFileSync(path.join(t.config.coversDir, "gba", "Pokemon - Emerald Version (USA, Europe).JPG"), "<svg onload=alert(1)>");
+  assert.equal((await t.app.inject({ url: `/api/roms/${romId}/cover`, headers: { cookie } })).statusCode, 404);
+  fs.rmSync(path.join(t.config.coversDir, "gba"), { recursive: true });
+});
+
+test("imageType sniffs JPEG, PNG and WebP only", () => {
+  assert.equal(imageType(Buffer.from([0xff, 0xd8, 0xff, 0x00])), "image/jpeg");
+  assert.equal(imageType(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), "image/png");
+  assert.equal(imageType(Buffer.from("RIFF0000WEBPVP8 ", "latin1")), "image/webp");
+  assert.equal(imageType(Buffer.from("<svg></svg>")), null);
+  assert.equal(imageType(Buffer.from("GIF89a")), null);
 });

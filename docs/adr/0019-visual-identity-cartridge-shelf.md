@@ -88,3 +88,4 @@ physical.
 - 2026-11-30: proposed, from the owner's frontend revamp brief.
 - 2026-11-30: implemented and accepted. Recorded the chosen fonts, palette, silhouettes, theme
   mechanism and the one-frame theme flash trade-off.
+- 2026-11-30: **owner-supplied cover art.** Narrows the "no commercial cover art" rule to *the repo and the branding*: the owner may copy their own cover images into the runtime data folder, `data/covers/<system>/<ROM basename>.{jpg,jpeg,png,webp}` (≤ 5 MiB, matched case-insensitively to the ROM filename without extension). They are never committed or bundled. When present, the cover fills the cartridge's label window (`object-fit: cover`, `object-position: center 30%`) under the system tag chip; the title stays in the link's `aria-label`. Without a cover the generated label is unchanged. Served only to signed-in users by `GET /api/roms/:id/cover` (ADR-0009).

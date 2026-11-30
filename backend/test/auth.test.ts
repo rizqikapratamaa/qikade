@@ -114,6 +114,7 @@ test("every /api route rejects anonymous access", async () => {
     ["GET", `/api/roms/${romId}/file/${romId}.gba`],
     ["HEAD", `/api/roms/${romId}/file/${romId}.gba`],
     ["POST", `/api/roms/${romId}/played`],
+    ["GET", `/api/roms/${romId}/cover`],
     ["GET", "/api/bios/gba"],
     ["GET", "/api/bios/gba/gba_bios.bin"],
     ["GET", `/api/saves/${romId}`],

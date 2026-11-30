@@ -73,3 +73,4 @@ validated slot) or from names returned by a directory listing (BIOS). Never from
 ## Changelog
 
 - 2026-11-30: created.
+- 2026-11-30: new runtime folder `data/covers/<system>/` for optional owner-supplied cover art (ADR-0019, ADR-0009). Created at startup; not in the database; excluded from backups unless `--include-roms` is passed (it is not in `saves/`).

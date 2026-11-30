@@ -41,7 +41,13 @@ function cart(rom, index) {
       el(
         "span",
         { class: "cart-body", "data-shape": ui.shape },
-        el("span", { class: "cart-label" }, el("span", { class: "cart-tag" }, ui.tag), el("span", { class: "cart-title" }, rom.title)),
+        el(
+          "span",
+          { class: `cart-label${rom.coverUrl ? " has-cover" : ""}` },
+          rom.coverUrl ? el("img", { class: "cart-cover", src: rom.coverUrl, alt: "", loading: "lazy", decoding: "async", draggable: "false" }) : null,
+          el("span", { class: "cart-tag" }, ui.tag),
+          el("span", { class: "cart-title" }, rom.title),
+        ),
       ),
     ),
     el("span", { class: "cart-meta", "aria-hidden": "true" }, meta),

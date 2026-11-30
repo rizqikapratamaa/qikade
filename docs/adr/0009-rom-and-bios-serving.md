@@ -58,3 +58,4 @@ that Fastify keeps the real `Content-Length` (an `undefined` payload would be re
 ## Changelog
 
 - 2026-11-30: created.
+- 2026-11-30: added `GET /api/roms/:id/cover` (session required, so it is in the anonymous-access test). It serves `data/covers/<system>/<ROM basename>.<ext>` found through a directory listing (no path joining with request input). The content type comes from the **magic bytes** (JPEG, PNG or WebP only; anything else, e.g. SVG, is a 404). `Cache-Control: private, max-age=86400`; `/api/library` returns `coverUrl` with `?v=<mtime>` for cache busting, or `null`.

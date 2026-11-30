@@ -46,7 +46,7 @@ export interface App {
 }
 
 export async function buildApp(config: Config, opts: { logger?: boolean } = {}): Promise<App> {
-  for (const d of [config.dataDir, config.romsDir, config.biosDir, config.savesDir]) fs.mkdirSync(d, { recursive: true });
+  for (const d of [config.dataDir, config.romsDir, config.biosDir, config.savesDir, config.coversDir]) fs.mkdirSync(d, { recursive: true });
   sweepTmpFiles(config.savesDir);
   const db = openDb(config.dbPath);
 

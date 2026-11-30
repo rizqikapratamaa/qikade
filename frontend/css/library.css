@@ -197,6 +197,37 @@
   height: 7px;
   background: var(--accent);
 }
+/* Owner-supplied cover art (data/covers/, ADR-0019): fills the label window. */
+.cart-label.has-cover {
+  padding: 0;
+  background: #231c16;
+}
+.cart-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 30%; /* square box art in a landscape label: keep the logo */
+}
+.cart-label.has-cover::before {
+  z-index: 1; /* keep the accent stripe over the art */
+}
+.cart-label.has-cover .cart-tag {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 1;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+.cart-label.has-cover .cart-title {
+  /* the title is still in the link's aria-label; the art speaks for itself visually */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
 .cart-tag {
   align-self: flex-start;
   font: 700 10.5px / 1 var(--font-display);

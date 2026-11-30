@@ -233,6 +233,12 @@ ROMs:
 scp "Pokemon - Emerald Version.gba" personal-server:~/infra/stacks/qikade/data/roms/gba/
 ```
 
+Cover art (optional, your own images; JPEG/PNG/WebP named like the ROM):
+
+```bash
+scp "PokemonEmeraldBox.jpg" "personal-server:infra/stacks/qikade/data/covers/gba/Pokemon - Emerald Version.jpg"
+```
+
 Import an in-game save from another emulator (raw `.sav`/`.srm`; the ROM must already be on the shelf):
 
 ```bash

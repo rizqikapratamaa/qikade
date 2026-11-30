@@ -1,7 +1,7 @@
 #!/bin/sh
 # Back up Qikade: a consistent SQLite snapshot (.backup) plus data/saves, uploaded to an rclone
 # remote under a dated folder. Keeps the newest $BACKUP_KEEP dated copies (default 14).
-# ROMs and BIOS files are excluded unless --include-roms is given.
+# ROMs, BIOS files and cover art are excluded unless --include-roms is given.
 #
 # Usage:  deploy/backup.sh [--include-roms]
 # Config: reads ../.env (relative to this script) for RCLONE_REMOTE and BACKUP_KEEP;
@@ -43,7 +43,7 @@ rm -f "$WORK/qikade.db-shm" "$WORK/qikade.db-wal" # stale index files; the db fi
 
 tar -C "$DATA" -czf "$WORK/saves.tar.gz" saves
 if [ "$INCLUDE_ROMS" = 1 ]; then
-  for d in roms bios; do
+  for d in roms bios covers; do
     [ -d "$DATA/$d" ] && tar -C "$DATA" -cf "$WORK/$d.tar" "$d"
   done
 fi

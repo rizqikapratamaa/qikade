@@ -36,6 +36,7 @@ export interface Config {
   romsDir: string;
   biosDir: string;
   savesDir: string;
+  coversDir: string;
   frontendDir: string;
   enabledSystems: string[];
   cookieSecure: boolean;
@@ -94,6 +95,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     romsDir: path.join(dataDir, "roms"),
     biosDir: path.join(dataDir, "bios"),
     savesDir: path.join(dataDir, "saves"),
+    coversDir: path.join(dataDir, "covers"),
     frontendDir: path.resolve(overrides.frontendDir ?? env.FRONTEND_DIR ?? path.join(import.meta.dirname, "..", "..", "frontend")),
     enabledSystems,
     cookieSecure,
