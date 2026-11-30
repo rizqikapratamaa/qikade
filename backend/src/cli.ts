@@ -4,13 +4,15 @@ import { loadConfig } from "./config.js";
 import { openDb } from "./db.js";
 import { createUser, setPassword } from "./auth.js";
 import { Library } from "./library.js";
+import { importSram } from "./saves.js";
 
 const USAGE = `Usage:
   cli user:create <username> [--admin] [--password-stdin]
   cli user:passwd <username> [--password-stdin]
   cli user:delete <username>
   cli user:list
-  cli rescan`;
+  cli rescan
+  cli save:import <username> <rom-filename-or-id> [--force] < game.sav`;
 
 /** Read a password from the TTY without echo, or the first line of stdin with --password-stdin. */
 async function readPassword(prompt: string, fromStdin: boolean): Promise<string> {
@@ -102,6 +104,15 @@ async function main(argv: string[]) {
         }[];
         if (!rows.length) console.log("(no users)");
         for (const r of rows) console.log(`${r.id}\t${r.username}\t${r.is_admin ? "admin" : "user"}\t${new Date(r.created_at).toISOString()}`);
+        break;
+      }
+      case "save:import": {
+        const [username, romRef] = args;
+        if (!username || !romRef || process.stdin.isTTY) throw new Error(USAGE);
+        const chunks: Buffer[] = [];
+        for await (const c of process.stdin) chunks.push(c as Buffer);
+        const r = await importSram(db, config, username, romRef, Buffer.concat(chunks), flags.has("--force"));
+        console.log(`${r.replaced ? "Replaced" : "Imported"} the in-game save for "${r.rom.title}" (${r.row.size} bytes, sha256 ${r.row.sha256.slice(0, 12)}…) for ${username}`);
         break;
       }
       case "rescan": {

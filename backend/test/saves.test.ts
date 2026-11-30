@@ -5,7 +5,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { setup, addUser, login, addRom, CSRF, sha256 } from "./helpers.js";
 import { atomicWrite, sweepTmpFiles } from "../src/fsutil.js";
-import { SRAM_BACKUPS } from "../src/saves.js";
+import { SRAM_BACKUPS, importSram } from "../src/saves.js";
 
 let t: Awaited<ReturnType<typeof setup>>;
 let alice: string;
@@ -189,4 +189,22 @@ test("concurrent PUTs with the same If-Match: exactly one wins", async () => {
   const url = `/api/saves/${romId}/state/5`;
   const results = await Promise.all([put(alice, url, crypto.randomBytes(2048), "*"), put(alice, url, crypto.randomBytes(2048), "*")]);
   assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 412]);
+});
+
+test("save:import puts an external battery save in place, refuses to overwrite without force", async () => {
+  const id = addRom(t, "gba", "Import Target.gba");
+  await t.library.scan();
+  const bytes = crypto.randomBytes(131072);
+  const r = await importSram(t.db, t.config, "bob", "Import Target.gba", bytes);
+  assert.equal(r.rom.id, id);
+  assert.equal(r.replaced, false);
+  const got = await t.app.inject({ url: `/api/saves/${id}/sram`, headers: { cookie: bob } });
+  assert.ok(got.rawPayload.equals(bytes));
+  assert.equal(got.headers["x-device-label"], "Imported");
+  await assert.rejects(importSram(t.db, t.config, "bob", id, crypto.randomBytes(16)), /--force/);
+  const again = await importSram(t.db, t.config, "bob", id, Buffer.from("newer"), true);
+  assert.equal(again.replaced, true);
+  await assert.rejects(importSram(t.db, t.config, "nobody", id, bytes), /No such user/);
+  await assert.rejects(importSram(t.db, t.config, "bob", "missing.gba", bytes), /No ROM/);
+  await assert.rejects(importSram(t.db, t.config, "bob", id, Buffer.alloc(0)), /Empty/);
 });

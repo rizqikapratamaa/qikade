@@ -81,3 +81,4 @@ concurrent PUT race.
 ## Changelog
 
 - 2026-11-30: created.
+- 2026-11-30: `importSram()` (used by the CLI `save:import`) writes through the same `SaveStore.put` path with device label `Imported`. Tested in `backend/test/saves.test.ts`.

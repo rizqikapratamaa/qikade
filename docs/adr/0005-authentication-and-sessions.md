@@ -20,6 +20,7 @@ docker compose exec app node dist/cli.js user:create <username> [--admin] [--pas
                                          user:delete <username>
                                          user:list
                                          rescan
+                                         save:import <username> <rom-filename-or-id> [--force] < file.sav
 ```
 
 Passwords are prompted twice without echo (raw-mode TTY), or read as the first line of stdin with
@@ -83,3 +84,4 @@ backoff, logout, expiry, sliding expiry, the anonymous-access sweep, admin-only 
 ## Changelog
 
 - 2026-11-30: created.
+- 2026-11-30: added `save:import` to the CLI. It imports a battery save from another emulator for a user, through `SaveStore.put` (atomic write, ETag, backup of a replaced save). It refuses to replace an existing cloud save without `--force`. See ADR-0010.

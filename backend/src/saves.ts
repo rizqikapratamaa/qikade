@@ -300,3 +300,32 @@ export function registerSaveRoutes(app: FastifyInstance, store: SaveStore, libra
     }
   });
 }
+
+/**
+ * Import a battery save from another emulator (CLI `save:import`). Goes through SaveStore.put, so the
+ * write is atomic and the previous SRAM is kept as a backup. Without `force` it refuses to replace an
+ * existing cloud save.
+ */
+export async function importSram(
+  db: DB,
+  config: Config,
+  username: string,
+  romRef: string,
+  data: Buffer,
+  force = false,
+): Promise<{ row: SaveRow; replaced: boolean; rom: { id: string; title: string } }> {
+  if (!data.length) throw new Error("Empty save file");
+  if (data.length > SRAM_MAX) throw new Error(`Save file is larger than ${SRAM_MAX} bytes`);
+  const user = db.prepare("SELECT id FROM users WHERE username = ?").get(username) as { id: number } | undefined;
+  if (!user) throw new Error(`No such user: ${username}`);
+  const rom = db.prepare("SELECT id, title, system FROM roms WHERE id = ? OR filename = ?").get(romRef, romRef) as
+    | { id: string; title: string; system: string }
+    | undefined;
+  if (!rom) throw new Error(`No ROM with id or filename "${romRef}" (copy it to data/roms/<system>/ and rescan first)`);
+  const store = new SaveStore(db, config);
+  const current = store.meta(user.id, rom.id, "sram", 0);
+  if (current && !force) throw new Error("This user already has a cloud save for that game; pass --force to replace it (the old one is kept as a backup)");
+  const result = await store.put(user.id, rom.id, "sram", 0, data, current ? current.sha256 : "*", "Imported");
+  if ("conflict" in result) throw new Error("Save changed while importing; try again");
+  return { row: result.row, replaced: !!current, rom: { id: rom.id, title: rom.title } };
+}

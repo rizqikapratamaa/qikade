@@ -233,6 +233,12 @@ ROMs:
 scp "Pokemon - Emerald Version.gba" personal-server:~/infra/stacks/qikade/data/roms/gba/
 ```
 
+Import an in-game save from another emulator (raw `.sav`/`.srm`; the ROM must already be on the shelf):
+
+```bash
+ssh personal-server 'cd ~/infra/stacks/qikade && docker compose exec -T app node dist/cli.js save:import itsqika "Pokemon - Emerald Version.gba"' < "Pokemon - Emerald Version.sav"
+```
+
 Caveat: a client that reaches the origin IP directly, bypassing Cloudflare, can set its own
 `CF-Connecting-IP` and so spread its login attempts across fake IPs. The per-username backoff
 (ADR-0005) still applies. Restricting origin ports 80/443 to Cloudflare's IP ranges would close
