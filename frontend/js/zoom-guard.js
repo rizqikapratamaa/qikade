@@ -1,5 +1,8 @@
 // iOS Safari ignores `user-scalable=no` and, in practice, `touch-action: none` for double-tap zoom
-// and pinch zoom (ADR-0021). Block both here. Imported by every page module.
+// and pinch zoom (ADR-0021). Block both here. Imported by every page module. Touch events exist in
+// every touch browser (Safari and Chrome/Firefox on iOS are all WebKit; Chrome, Firefox, Samsung
+// Internet on Android), so this guard is not browser-specific; `touch-action: manipulation` in
+// base.css is the declarative second layer.
 
 let lastTouchEnd = 0;
 
@@ -13,10 +16,10 @@ document.addEventListener(
     if (now - lastTouchEnd < 350 && !editable) e.preventDefault();
     lastTouchEnd = now;
   },
-  { passive: false },
+  { passive: false, capture: true }, // capture: runs even if a page handler stops propagation
 );
 
 // Safari-only pinch events.
 for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
-  document.addEventListener(type, (e) => e.preventDefault());
+  document.addEventListener(type, (e) => e.preventDefault(), { capture: true });
 }
