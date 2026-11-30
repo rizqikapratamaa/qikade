@@ -12,9 +12,7 @@ data/
 *.z64
 *.n64
 *.v64
-*.md
-!README.md
-!docs/*.md
+# Genesis .md ROMs are not ignored by extension (it would hide docs); keep ROMs in data/, which is ignored.
 *.gen
 *.bin
 *.cue

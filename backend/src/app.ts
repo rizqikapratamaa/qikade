@@ -34,7 +34,7 @@ function csp(scriptSrc: string) {
 export const CSP = csp("'self' blob: 'wasm-unsafe-eval'");
 // Player page only: EmulatorJS 4.2.3 unpacks its 7z-compressed cores in a blob: Worker built with an
 // old Emscripten whose cwrap() uses eval(). Blob workers inherit the page CSP, so 'unsafe-eval' is
-// required here (see docs/DECISIONS.md). Every other page keeps the strict policy above.
+// required here (see docs/adr/0007-security-headers-and-csp.md). Every other page keeps the strict policy above.
 export const PLAYER_CSP = csp("'self' blob: 'wasm-unsafe-eval' 'unsafe-eval'");
 
 export interface App {

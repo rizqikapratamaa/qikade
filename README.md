@@ -29,7 +29,7 @@ backend/test    node:test suite (npm test)
 frontend        static pages, CSS and ES modules; vendor/emulatorjs is fetched at build time
 deploy          docker compose (app + Caddy), Caddyfile, backup.sh
 scripts         fetch-emulatorjs.sh (pinned + hash-checked), testrom/ (homebrew SRAM test cartridge)
-docs            DEPLOY.md, TESTING.md, DECISIONS.md
+docs            adr/ (architecture decision records), DEPLOY.md, TESTING.md
 ```
 
 ## Quick start (development)
@@ -48,7 +48,8 @@ npm test
 
 - Deploying to a VPS: [docs/DEPLOY.md](docs/DEPLOY.md)
 - Testing, including the manual checklist: [docs/TESTING.md](docs/TESTING.md)
-- Why things are the way they are: [docs/DECISIONS.md](docs/DECISIONS.md)
+- Design and architecture decisions: [docs/adr/](docs/adr/README.md). Read the relevant ADRs before
+  changing code, and update them in the same change ([AGENTS.md](AGENTS.md))
 
 ## License notes
 

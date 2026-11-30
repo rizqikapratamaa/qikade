@@ -48,7 +48,7 @@ Verified during development with the dev server and the homebrew test cartridge 
 
 - The CSP and COOP/COEP headers allow EmulatorJS 4.2.3 + mGBA to boot (`crossOriginIsolated === true`)
   with no BIOS present. Without `'unsafe-eval'` on the player page the game sticks at "Decompress Game
-  Core" (see DECISIONS.md #23).
+  Core" (see ADR-0007).
 - An in-game SRAM write is uploaded within 10 s and the chip shows `Synced HH:MM ✓`.
 - After wiping all site data (a "new device"), the game boots straight into the cloud save.
 - Save state to cloud slot 1 → change the game → load from cloud slot 1 restores it; a thumbnail is
