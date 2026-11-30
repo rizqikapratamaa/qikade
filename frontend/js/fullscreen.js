@@ -64,13 +64,23 @@ function unlockOrientation() {
   }
 }
 
+// Safari (macOS/iPadOS) showed a white screen when the stage element itself, which contains the
+// emulator's WebGL canvas, was put in native fullscreen. The stage already covers the viewport, so
+// on WebKit we fullscreen the whole document instead: same look, no element moved to the top layer.
+const isWebKitSafari = /^((?!chrome|chromium|crios|fxios|android).)*safari/i.test(navigator.userAgent);
+
+function fullscreenTarget() {
+  return isWebKitSafari ? document.documentElement : target;
+}
+
 /** Must be called from a user gesture (click, key press, tap). */
 export async function enter() {
   if (isActive()) return;
   if (nativeSupported()) {
+    const el = fullscreenTarget();
     try {
-      if (target.requestFullscreen) await target.requestFullscreen({ navigationUI: "hide" });
-      else target.webkitRequestFullscreen();
+      if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: "hide" });
+      else el.webkitRequestFullscreen();
       await lockOrientation();
       return;
     } catch {

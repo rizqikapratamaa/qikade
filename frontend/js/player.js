@@ -26,6 +26,14 @@ import { openSettings } from "./settings-panel.js";
 
 settings.applyDocumentPrefs();
 installViewTransitionGuards();
+// The stage is named "game-stage" in CSS so the library's cartridge can morph into it. Drop the name
+// once the page has been revealed (Safari keeps named elements in special rendering paths).
+addEventListener("pagereveal", (e) => {
+  const drop = () => document.getElementById("stage")?.style.setProperty("view-transition-name", "none");
+  if (e.viewTransition) e.viewTransition.finished.then(drop, drop);
+  else drop();
+});
+setTimeout(() => document.getElementById("stage")?.style.setProperty("view-transition-name", "none"), 1500);
 
 const romId = decodeURIComponent(location.pathname.split("/").pop() || "");
 const stage = document.getElementById("stage");

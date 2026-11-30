@@ -8,6 +8,8 @@
 set -eu
 
 EJS_VERSION="${EJS_VERSION:-4.2.3}"
+# Bump when the layout produced below changes, so existing installs are rebuilt.
+LAYOUT_REV=2
 REGISTRY="https://registry.npmjs.org"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="${1:-$ROOT/frontend/vendor/emulatorjs}"
@@ -26,7 +28,7 @@ core-mupen64plus_next sha512-HnnEXbOEpYxD7f2wUJQLxWUpEB0bT2kC56u5s7PLyj/xNI5ckQK
 core-pcsx_rearmed sha512-mMbl/NszCryFI15X5QniOqLNL7YGZ6tLP24gr5y1q2ekFOIbtc39BcVTMDEwRndNGovh2nPoCcMjB+W3fgQCog==
 "
 
-if [ -f "$DEST/.version" ] && [ "$(cat "$DEST/.version")" = "$EJS_VERSION" ] && [ -f "$DEST/data/emulator.min.js" ]; then
+if [ -f "$DEST/.version" ] && [ "$(cat "$DEST/.version")" = "$EJS_VERSION-r$LAYOUT_REV" ] && [ -f "$DEST/data/emulator.min.js" ]; then
   echo "EmulatorJS $EJS_VERSION already present in $DEST"
   exit 0
 fi
@@ -70,7 +72,8 @@ D="$WORK/out/data"
 : > "$D/emulator.min.js"
 for f in emulator.js nipplejs.js shaders.js storage.js gamepad.js GameManager.js socket.io.min.js compression.js; do
   [ -f "$D/src/$f" ] || { echo "missing $D/src/$f" >&2; exit 1; }
-  cat "$D/src/$f" >> "$D/emulator.min.js"
+  # drop sourceMappingURL comments: the referenced .map files are not shipped (browsers would 404)
+  grep -v '^//# sourceMappingURL=' "$D/src/$f" >> "$D/emulator.min.js" || true
   printf '\n;\n' >> "$D/emulator.min.js"
 done
 cp "$D/emulator.css" "$D/emulator.min.css"
@@ -80,7 +83,7 @@ for core in mgba gambatte fceumm snes9x genesis_plus_gx; do
   [ -f "$D/cores/$core-wasm.data" ] || { echo "missing core $core" >&2; exit 1; }
 done
 
-echo "$EJS_VERSION" > "$WORK/out/.version"
+echo "$EJS_VERSION-r$LAYOUT_REV" > "$WORK/out/.version"
 rm -rf "$DEST"
 mkdir -p "$(dirname "$DEST")"
 mv "$WORK/out" "$DEST"
