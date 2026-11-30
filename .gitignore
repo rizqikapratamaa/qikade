@@ -1,0 +1,32 @@
+# runtime data and secrets
+data/
+.env
+# never commit ROMs, BIOS dumps or disc images
+*.gba
+*.gbc
+*.gb
+*.nes
+*.sfc
+*.smc
+*.nds
+*.z64
+*.n64
+*.v64
+*.md
+!README.md
+!docs/*.md
+*.gen
+*.bin
+*.cue
+*.chd
+*.pbp
+*.iso
+*.sav
+*.srm
+*.state
+# build output and deps
+node_modules/
+dist/
+frontend/vendor/
+*.tsbuildinfo
+.DS_Store

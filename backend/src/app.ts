@@ -1,0 +1,118 @@
+import fs from "node:fs";
+import path from "node:path";
+import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
+import cookie from "@fastify/cookie";
+import rateLimit from "@fastify/rate-limit";
+import fastifyStatic from "@fastify/static";
+import type { Config } from "./config.js";
+import { openDb, type DB } from "./db.js";
+import { registerAuth } from "./auth.js";
+import { Library, registerLibraryRoutes } from "./library.js";
+import { SaveStore, registerSaveRoutes } from "./saves.js";
+import { sweepTmpFiles } from "./fsutil.js";
+
+// Self-hosted EmulatorJS needs: blob: scripts (core JS is loaded from a Blob URL),
+// 'wasm-unsafe-eval' (WebAssembly compile), blob: workers (7z/zip decompression, threaded cores),
+// blob:/data: fetches, and inline style attributes (EmulatorJS builds its UI with element.style
+// and SVG markup). No 'unsafe-eval', no 'unsafe-inline' scripts, no third-party origins.
+export const CSP = [
+  "default-src 'self'",
+  "script-src 'self' blob: 'wasm-unsafe-eval'",
+  "worker-src 'self' blob:",
+  "connect-src 'self' blob: data:",
+  "img-src 'self' blob: data:",
+  "media-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self' data:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+export interface App {
+  app: FastifyInstance;
+  db: DB;
+  library: Library;
+  store: SaveStore;
+  config: Config;
+}
+
+export async function buildApp(config: Config, opts: { logger?: boolean } = {}): Promise<App> {
+  for (const d of [config.dataDir, config.romsDir, config.biosDir, config.savesDir]) fs.mkdirSync(d, { recursive: true });
+  sweepTmpFiles(config.savesDir);
+  const db = openDb(config.dbPath);
+
+  const tp = config.trustProxy;
+  const app = Fastify({
+    // A number means "trust that many proxy hops" (proxy-addr semantics), spelled as a function for the types.
+    trustProxy: typeof tp === "number" ? (_addr: string, hop: number) => hop < tp : tp,
+    logger:
+      opts.logger === false
+        ? false
+        : {
+            level: config.logLevel,
+            redact: ["req.headers.cookie", "req.headers.authorization", 'res.headers["set-cookie"]'],
+          },
+    bodyLimit: 64 * 1024,
+  });
+
+  await app.register(cookie);
+  await app.register(rateLimit, { global: false });
+
+  app.addHook("onSend", async (request, reply) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("Referrer-Policy", "no-referrer");
+    reply.header("Content-Security-Policy", CSP);
+    reply.header("Cross-Origin-Resource-Policy", "same-origin");
+    reply.header("X-Frame-Options", "DENY");
+    if (config.cookieSecure) reply.header("Strict-Transport-Security", "max-age=31536000");
+  });
+
+  registerAuth(app, db, config);
+  const library = new Library(db, config, app.log);
+  const store = new SaveStore(db, config);
+  registerLibraryRoutes(app, db, config, library);
+  registerSaveRoutes(app, store, library);
+
+  app.get("/healthz", async () => {
+    db.prepare("SELECT 1").get();
+    return { ok: true };
+  });
+
+  // ---- pages ----
+  const pagesDir = path.join(config.frontendDir, "pages");
+  function page(reply: FastifyReply, name: string) {
+    return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-cache").send(fs.createReadStream(path.join(pagesDir, name)));
+  }
+  app.get("/login", async (request, reply) => (request.user ? reply.redirect("/") : page(reply, "login.html")));
+  app.get("/", async (request, reply) => (request.user ? page(reply, "index.html") : reply.redirect("/login")));
+  app.get("/play/:romId", async (request, reply) => {
+    if (!request.user) return reply.redirect("/login");
+    // Cross-origin isolation so threaded cores (Phase 2) get SharedArrayBuffer; all subresources are same-origin.
+    reply.header("Cross-Origin-Opener-Policy", "same-origin");
+    reply.header("Cross-Origin-Embedder-Policy", "require-corp");
+    return page(reply, "play.html");
+  });
+
+  // Static assets: css, js, icons, manifest and the vendored EmulatorJS. Never HTML (pages go through auth above).
+  await app.register(fastifyStatic, {
+    root: config.frontendDir,
+    prefix: "/",
+    index: false,
+    allowedPath: (p) => !p.endsWith(".html") && !p.startsWith("/pages/"),
+    cacheControl: false,
+    setHeaders(res, filePath) {
+      const vendor = filePath.includes(`${path.sep}vendor${path.sep}`);
+      res.setHeader("Cache-Control", vendor ? "public, max-age=604800" : "no-cache");
+      if (filePath.endsWith(".webmanifest")) res.setHeader("Content-Type", "application/manifest+json");
+    },
+  });
+
+  app.addHook("onClose", async () => {
+    library.close();
+    db.close();
+  });
+
+  return { app, db, library, store, config };
+}
