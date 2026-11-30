@@ -5,9 +5,13 @@ A private, self-hosted web arcade for retro console games. Games run in your bro
 serves your ROM/BIOS files to signed-in users, and stores each user's battery saves and save states,
 so a game continues on any device.
 
-- **Phase 1:** Game Boy Advance via mGBA, verified end to end. Game Boy, Game Boy Color, NES, SNES and
-  Genesis use the same code path and are enabled by config.
-- **Mapped but off:** Nintendo DS, Nintendo 64, PlayStation (`ENABLED_SYSTEMS`).
+- **Systems:** Game Boy Advance via mGBA (verified end to end), Game Boy, Game Boy Color, NES, SNES,
+  Genesis, and Nintendo DS via melonDS, with a working touch screen, screen layouts and touch
+  controls.
+- **Mapped but off:** Nintendo 64, PlayStation (`ENABLED_SYSTEMS`).
+- **Interface:** a cartridge-shelf library, a launch animation, true fullscreen (or pseudo-fullscreen
+  on iPhone), scaling modes, an auto-hiding HUD with a save LED, light/dark themes, reduced-motion
+  support, and installation as a web app.
 - **Invite-only:** accounts are created on the server with a CLI. There is no signup page.
 - **No ROMs, BIOS files or cover art are included.** You provide your own dumps.
 
@@ -26,9 +30,11 @@ so a game continues on any device.
 ```
 backend/src     Fastify server (TypeScript): auth, library, saves, CLI
 backend/test    node:test suite (npm test)
-frontend        static pages, CSS and ES modules; vendor/emulatorjs is fetched at build time
+frontend        static pages, CSS (tokens.css) and ES modules, OFL fonts; vendor/emulatorjs is fetched at build time
+frontend/test   unit tests for pure frontend modules (npm test)
+e2e             Playwright end-to-end tests (npm run test:e2e)
 deploy          docker compose (app + Caddy), Caddyfile, backup.sh
-scripts         fetch-emulatorjs.sh (pinned + hash-checked), testrom/ (homebrew SRAM test cartridge)
+scripts         fetch-emulatorjs.sh (pinned + hash-checked), testrom/ (homebrew GBA SRAM + DS touch test cartridges)
 docs            adr/ (architecture decision records), DEPLOY.md, TESTING.md
 ```
 
@@ -44,6 +50,7 @@ npm run cli -- user:create me --admin
 mkdir -p data/roms/gba && cp /path/to/your/game.gba data/roms/gba/
 npm run dev        # http://localhost:3000
 npm test
+npm run test:e2e   # after: npx playwright install chromium webkit
 ```
 
 - Deploying to a VPS: [docs/DEPLOY.md](docs/DEPLOY.md)

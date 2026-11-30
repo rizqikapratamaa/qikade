@@ -64,7 +64,7 @@ Statuses: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by ADR-NNNN`
 | [0012](0012-emulatorjs-integration.md) | EmulatorJS integration points | Accepted | `frontend/js/player.js` |
 | [0013](0013-sram-sync-protocol.md) | Battery save (SRAM) sync protocol | Accepted | `frontend/js/sync.js`, `frontend/js/idb.js`, `frontend/js/player.js` |
 | [0014](0014-save-states-and-autosave.md) | Save states and autosave | Accepted | `frontend/js/player.js`, `backend/src/saves.ts` |
-| [0018](0018-frontend-structure-phase-1.md) | Frontend structure and UI (Phase 1) | Accepted, to be superseded by 0019-0024 | `frontend/` |
+| [0018](0018-frontend-structure-phase-1.md) | Frontend structure and UI (Phase 1) | Superseded by 0019-0021 (its rules still apply) | `frontend/` |
 
 ### Operations and quality
 
@@ -74,16 +74,16 @@ Statuses: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by ADR-NNNN`
 | [0016](0016-backups.md) | Backups | Accepted | `deploy/backup.sh` |
 | [0017](0017-testing-strategy.md) | Testing strategy | Accepted | `backend/test/`, `scripts/testrom/`, `docs/TESTING.md` |
 
-### Planned: frontend revamp and Phase 2 (Proposed, not implemented yet)
+### Frontend revamp (Accepted) and Phase 2 (Proposed)
 
 | ADR | Title | Status | Areas |
 | --- | --- | --- | --- |
-| [0019](0019-visual-identity-cartridge-shelf.md) | Visual identity: the cartridge shelf | Proposed | `frontend/css/tokens.css`, library, login |
-| [0020](0020-motion-and-performance-budget.md) | Motion, transitions and the performance budget | Proposed | `frontend/js/transitions.js`, all CSS |
-| [0021](0021-fullscreen-scaling-and-mobile.md) | Fullscreen, scaling and mobile/PWA | Proposed | `frontend/js/fullscreen.js`, `hud.js`, manifest |
-| [0022](0022-nintendo-ds-touch-and-controls.md) | Nintendo DS: touch screen, layouts, controls | Proposed | `frontend/js/ds-touch.js`, `controls.js` |
-| [0023](0023-device-settings-and-ui-sounds.md) | Per-device settings and optional UI sounds | Proposed | `frontend/js/settings.js` |
-| [0024](0024-frontend-e2e-testing.md) | Frontend end-to-end testing with Playwright | Proposed | `e2e/`, `playwright.config.*` |
+| [0019](0019-visual-identity-cartridge-shelf.md) | Visual identity: the cartridge shelf | Accepted | `frontend/css/tokens.css`, library, login |
+| [0020](0020-motion-and-performance-budget.md) | Motion, transitions and the performance budget | Accepted | `frontend/js/transitions.js`, all CSS |
+| [0021](0021-fullscreen-scaling-and-mobile.md) | Fullscreen, scaling, HUD and mobile/PWA | Accepted | `frontend/js/fullscreen.js`, `layout.js`, `hud.js`, `wakelock.js`, `player.css`, manifest |
+| [0022](0022-nintendo-ds-touch-and-controls.md) | Nintendo DS: touch screen, layouts, controls | Accepted | `frontend/js/ds-touch.js`, `controls.js`, `systems.js`, `scripts/testrom/ds/` |
+| [0023](0023-device-settings-and-ui-sounds.md) | Per-device settings and optional UI sounds | Accepted | `frontend/js/settings.js` |
+| [0024](0024-frontend-e2e-testing.md) | Frontend testing: unit tests and Playwright e2e | Accepted | `e2e/`, `frontend/test/`, `playwright.config.js` |
 | [0025](0025-phase-2-extension-points.md) | Phase 2 extension points: TOTP, streaming | Proposed | `backend/src/auth.ts`, `SYSTEMS` |
 
 ## Quick map: "I want to change X, which ADRs apply?"
@@ -91,9 +91,9 @@ Statuses: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by ADR-NNNN`
 - **Login, sessions, users, CLI:** 0005, 0006, 0007
 - **Any new API route:** 0006 (CSRF and auth are global hooks), 0007, 0010 if it writes files
 - **Anything about saves:** 0010 (server), 0013 (SRAM client), 0014 (states)
-- **The player page or EmulatorJS options:** 0007 (CSP/COEP), 0011, 0012, 0013, and 0020 + 0021 once
-  implemented
+- **The player page or EmulatorJS options:** 0007 (CSP/COEP), 0011, 0012, 0013, 0020, 0021, 0022
 - **Adding a console:** 0008, 0011, 0012, and 0022 for DS
-- **Styling, animation, layout:** 0018 now; 0019, 0020, 0021 for the revamp
+- **Styling, animation, layout:** 0019, 0020, 0021 (and the rules kept from 0018)
 - **Docker, Caddy, env vars, backups:** 0015, 0016
 - **Tests:** 0017, 0024
+- **Settings, sounds:** 0023

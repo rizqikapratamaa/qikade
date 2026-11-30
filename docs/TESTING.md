@@ -4,8 +4,31 @@
 
 ```bash
 npm install
-npm test
+npm test                                  # backend + frontend unit tests (55)
+npx playwright install chromium webkit    # once
+npm run test:e2e                          # Playwright: desktop, iPhone-sized WebKit, Pixel-sized Chromium
 ```
+
+### Frontend unit tests (`frontend/test/`, part of `npm test`)
+
+- `ds-touch.test.js`: `mapPointerToDsTouch` for every layout (stacked, swapped, side by side, swapped,
+  large touch screen), edge clamping, top-screen and letterbox rejection, scaled containers, the
+  round trip through `dsTouchToClient` on portrait and landscape containers, values measured in the
+  browser, and the DPR compensation (`coreClientPoint`).
+- `layout.test.js`: fit, integer and stretch scaling, safe-area insets, controls below in portrait or
+  beside in landscape (never over DS screens), the overlay fallback, DS never stretching, and HUD
+  `reserveTop`.
+
+### End-to-end (`e2e/app.spec.js`, ADR-0024)
+
+The login page and scene removal; the library and keyboard focus; the player route with no console
+errors, the stage filling the viewport, the safe-area variables and `crossOriginIsolated`; the
+fullscreen toggle and `F` key; reduced motion skipping the launch and full motion running it; the
+**GBA test cart's in-game save syncing after the revamp**, with no running animations during play;
+**DS touch** (desktop mouse, and Pixel touch through CDP) landing on the right DS pixel; and **DS
+multi-touch** (D-pad held plus a screen tap). Latest run: 23 passed, 7 skipped by design.
+
+### Backend (`backend/test/`)
 
 32 `node:test` tests (run through `tsx`) cover:
 
@@ -66,6 +89,79 @@ Verified during development with the dev server and the homebrew test cartridge 
 Not observed in a browser: the 60 s `auto` state upload. The browser pane was hidden, and autosave
 deliberately skips hidden tabs. The endpoint it uses is covered by the automated tests.
 
+## Already verified in an emulated viewport (not yet on real hardware)
+
+During the frontend revamp, in Chrome (the desktop app's browser pane, desktop and 375×812 / 844×390
+emulation) and in Playwright (Chromium desktop, Pixel 7 profile, iPhone 13 WebKit profile):
+
+- **DS (homebrew touch cart, melonDS):**
+  - it boots without BIOS;
+  - a mouse click, a drag, and a drag that leaves the touch screen (clamped to the edge) all land on
+    the right pixels;
+  - synthetic touch through the overlay is accurate to ±1 px at the centre and corners in portrait;
+  - D-pad held plus a screen tap works (two pointers, and two real CDP touch points);
+  - rotating 375×812 → 844×390 switches stacked → side by side live, with no reset (the frame counter
+    keeps counting and earlier dots stay on screen);
+  - the controls never overlap the screens in either orientation.
+- **GBA (homebrew SRAM cart):** after the revamp, the in-game save, the 10 s sync, the HUD
+  save-state button and the conflict flow are unchanged. The e2e test proves the SRAM upload.
+- **Light and dark themes** and the phone layout of the library; the login scene.
+
+Emulation cannot prove: real iOS Safari behaviour (no Fullscreen API on iPhone, the toolbar,
+Home Screen standalone, safe-area values from a real notch), Android orientation lock and wake lock,
+real multi-touch hardware latency, and haptics.
+
+## Assumptions to double-check on a real DS ROM you own
+
+1. **Booting without BIOS/firmware:** melonDS' built-in fallback ran the homebrew cart, but some
+   commercial games may want real firmware. If one fails to boot, put `bios7.bin`, `bios9.bin` and
+   `firmware.bin` in `data/bios/nds/`. Note: EmulatorJS passes only one BIOS URL (ADR-0022), so a
+   full-BIOS setup may need more work.
+2. **In-game saves:** the homebrew cart has no save chip. Check that an in-game save survives a
+   reload and syncs (chip `Synced ✓`), and that the save file is found in melonDS' own
+   `/data/saves/<folder>/` (ADR-0012's learned-folder logic).
+3. **Touch accuracy in menus that need precision** (small buttons near the edges), in each layout.
+4. **The large touch screen layout** (`Hybrid Bottom`): the geometry was measured at 772×384 with a 2 px
+   margin. If touches are off by a few pixels there, re-measure.
+5. **Performance on your phone:** melonDS uses WebGL2 and is the heaviest Phase 1 core.
+
+## Manual checklist for the revamp (real devices)
+
+1. **Desktop Chrome and Firefox:** `F` enters fullscreen on the game and `Esc` exits; the HUD
+   fullscreen icon follows. Scaling cycles Fit → 1:1 (crisp, letterboxed) → Fill. The HUD hides after
+   about 2.5 s without mouse movement (the cursor hides too) and returns on mouse move.
+   - [ ] Chrome  - [ ] Firefox
+2. **Android Chrome:** "Power on" enters fullscreen (setting on) and locks landscape for GBA. System
+   bars do not cover the controls. The screen stays on while playing (wake lock); switch apps and come
+   back: the game was paused and resumes.
+   - [ ] passes
+3. **iPhone Safari:** the player fills the screen edge to edge without covering the notch or home
+   indicator. No pull-to-refresh, no double-tap zoom, no long-press menu. The "Add to Home Screen"
+   hint appears once. After adding to the Home Screen, the standalone app has no browser UI.
+   - [ ] Safari tab  - [ ] Home Screen app
+4. **iPad Safari:** the native fullscreen button works where iPadOS supports it, otherwise the
+   pseudo-fullscreen fills the screen; both orientations lay out correctly.
+   - [ ] passes
+5. **DS (your own ROM):**
+   - tap, drag and hold on the bottom screen work on a phone, a tablet, and with a desktop mouse;
+   - holding a D-pad direction while tapping the screen works;
+   - "Stack / Side / Big" and swap work;
+   - rotating the phone switches the layout without resetting the game;
+   - the controls never cover the bottom screen;
+   - see "Assumptions to double-check" above.
+   - [ ] phone  - [ ] tablet  - [ ] desktop
+6. **Pokemon Emerald:** the original checklist steps 2-5 (in-game save, second device, states,
+   offline conflict) behave exactly as before the revamp.
+   - [ ] passes
+7. **Reduced motion** (OS setting, or Settings → Motion → Reduce): clicking a cartridge opens the
+   game immediately, with no flying cartridge; nothing loops anywhere, and the login scene and
+   skeletons are static.
+   - [ ] passes
+8. **Performance while playing:** record 10 s of a running game in DevTools → Performance. There must
+   be no Qikade animation frames, style recalculation or layout per frame (only EmulatorJS'
+   own frame loop).
+   - [ ] passes
+
 ## Smoke test without a commercial ROM
 
 `scripts/testrom` builds a tiny original GBA program that keeps a counter in cartridge SRAM. Press A
@@ -74,6 +170,13 @@ white squares show the counter. It needs clang with the ARM target (macOS clang 
 
 ```bash
 python3 scripts/testrom/build.py "data/roms/gba/Qikade Save Test (Homebrew).gba"
+```
+
+The DS touch cart (`scripts/testrom/ds/`) draws a white dot wherever the bottom screen is touched (B
+clears) and turns the top screen green while A is held:
+
+```bash
+python3 scripts/testrom/ds/build.py "data/roms/nds/Qikade Touch Test (Homebrew).nds"
 ```
 
 ## Manual acceptance checklist (Pokemon Emerald, `BPEE`, 16 MiB)

@@ -81,3 +81,4 @@ rename, removal.
 ## Changelog
 
 - 2026-11-30: created.
+- 2026-11-30 (frontend revamp): `nds` is enabled by default (`ENABLED_SYSTEMS=gba,gb,gbc,nes,snes,genesis,nds`; ADR-0022). The UI no longer shows `SYSTEMS[*].label`; it shows neutral tags from `frontend/js/systems.js` (ADR-0019).

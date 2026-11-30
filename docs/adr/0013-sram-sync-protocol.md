@@ -99,3 +99,4 @@ another session to get the 412 dialog.
 ## Changelog
 
 - 2026-11-30: created.
+- 2026-11-30 (frontend revamp): the protocol and all behaviour are unchanged. Presentation only: the chip is now an LED plus a `.sync-text` span in the HUD (ADR-0021). On `visibilitychange → hidden` the SRAM flush still runs first, exactly as before, and the emulator is then paused (resumed on visible if we paused it and no conflict is open). Verified by the e2e test "GBA: in-game save still syncs".

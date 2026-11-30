@@ -20,7 +20,7 @@ They are the source of truth for **how the system is built and why**.
     `Superseded by ADR-NNNN`, and update the index in `docs/adr/README.md`;
   - new significant decision (dependency, endpoint family, storage, security relaxation, page,
     emulator hook): write a new ADR.
-- **Implementing a `Proposed` ADR** (0019-0025): set it to `Accepted`, replace "Where it will live"
+- **Implementing a `Proposed` ADR** (currently 0025): set it to `Accepted`, replace "Where it will live"
   with real paths, record every deviation from the proposal, and add a Changelog line.
 - **EmulatorJS facts** must come from the pinned source in `frontend/vendor/emulatorjs/data/`
   (run `npm run fetch:emulatorjs` first). Cite the file and function in the ADR. Do not rely on memory.
@@ -42,6 +42,10 @@ They are the source of truth for **how the system is built and why**.
 
 ```bash
 npm run typecheck && npm test
+```
+
+```bash
+npm run test:e2e    # frontend/player changes; needs `npx playwright install chromium webkit` once
 ```
 
 ```bash

@@ -1,97 +1,137 @@
-# ADR-0021: Fullscreen, scaling and mobile/PWA
+# ADR-0021: Fullscreen, scaling, HUD and mobile/PWA
 
-- **Status:** Proposed (not implemented)
+- **Status:** Accepted
 - **Date:** 2026-11-30
-- **Related:** ADR-0007, ADR-0012, ADR-0013, ADR-0020, ADR-0022, ADR-0023
+- **Related:** ADR-0007, ADR-0012, ADR-0013, ADR-0020, ADR-0022, ADR-0023; supersedes the player
+  parts of ADR-0018
 
 ## Context
 
 Games must be truly fullscreen on desktop, Android Chrome and iOS Safari, with correct scaling and no
-browser UI fighting the game. iPhone Safari does not support the Fullscreen API on arbitrary elements
-(iPad does on recent versions). EmulatorJS has its own fullscreen button and, in 4.2.3, calls
-`screen.orientation.lock(nds ? "portrait" : "landscape")` when entering fullscreen
-(`emulator.js` around the fullscreen toggle).
+browser UI fighting the game. iPhone Safari has no Fullscreen API for arbitrary elements (iPad does on
+recent versions). EmulatorJS 4.2.3 has its own fullscreen button, which fullscreens its inner
+`.ejs_parent` and locks orientation (`emulator.js` near `toggleFullscreen`).
 
 ## Decision
 
-### `frontend/js/fullscreen.js`: one API, used everywhere
+### The stage
 
-`enter()`, `exit()`, `toggle()`, `isActive()`, and events (`EventTarget`: `change` with
-`{active, mode: "native" | "pseudo"}`). No other module calls `requestFullscreen` directly.
+`#stage` is **always** `position: fixed; inset: 0` at `100dvw × 100dvh`, with
+`env(safe-area-inset-*)` padding. The insets are exposed as `--safe-*` and read back by
+`player.js: safeInsets()`. The player page has `overscroll-behavior: none`, `touch-action: none`,
+no text selection, `-webkit-touch-callout: none`, and a viewport of
+`maximum-scale=1, user-scalable=no, viewport-fit=cover`. That blocks pull-to-refresh, rubber-banding,
+long-press menus and double-tap zoom. The stage children are `#game` (EmulatorJS), `#ds-touch`
+(ADR-0022), `#controls`, the HUD and its handle, the boot overlay and the iOS hint.
 
-- **Desktop:** the Fullscreen API on the **player container** (not `document.documentElement`),
-  triggered by a user gesture: the HUD button, the `F` key, or optionally a double-click on the game.
-  `Esc` exits (browser default). The UI stays in sync via `fullscreenchange`. A setting "auto-enter
-  fullscreen on launch" defaults to on (it is allowed because the launch is itself a click or tap).
-- **Android Chrome:** the Fullscreen API, plus `screen.orientation.lock()` when available: landscape
-  for GBA, GB(C), NES, SNES and Genesis; portrait or landscape for DS depending on its layout
-  (ADR-0022). Always in `try/catch`, because it only works in fullscreen and can reject.
-- **Pseudo-fullscreen (all platforms, the only option on iPhone):** the container becomes
-  `position: fixed; inset: 0` with `100dvh`/`100dvw`, `viewport-fit=cover` and
-  `env(safe-area-inset-*)` padding, so the notch and home indicator never cover controls. Body scroll
-  is locked; `overscroll-behavior: none`; `touch-action: none` on the game area; no text selection;
-  `-webkit-touch-callout: none`; and double-tap zoom is blocked.
-- **EmulatorJS' own fullscreen button** must route to `fullscreen.js`, or be hidden through
-  `EJS_Buttons` (`fullscreen: false`), so there is exactly one fullscreen state machine. Verify the
-  chosen approach against the 4.2.3 source and record it here.
+### `frontend/js/fullscreen.js`: the only fullscreen state machine
+
+`init(el, {orientationFor})`, `enter()`, `exit()`, `toggle()`, `isActive()`, `mode()` →
+`"native" | "pseudo" | null`, `relockOrientation()`, and `on("change", e)` with
+`e.detail = {active, mode}`. It toggles `html.is-fullscreen` and `html.is-pseudo-fullscreen`.
+
+- **Native:** `requestFullscreen({navigationUI: "hide"})` (or the webkit prefix) on **`#stage`**, so
+  the HUD, controls and DS overlay come along. `fullscreenchange` keeps the UI in sync; `Esc` is the
+  browser default. After entering, it attempts `screen.orientation.lock()`: landscape for non-DS
+  systems, and for DS portrait (stacked layouts) or landscape (side/large). Every call is wrapped in
+  `try/catch`.
+- **Pseudo:** used when the native API is missing or rejects (iPhone). The stage is already
+  full-viewport; pseudo mode sets the class and scrolls to the top.
+- **EmulatorJS' fullscreen button is hidden** (`EJS_Buttons.fullscreen = false`), so there is one
+  state machine.
+- **Triggers:** the HUD button, the `F` key (ignored while typing in inputs or dialogs), and a
+  double-click on the game (non-touch only). **Auto-enter on start** (setting, on by default) runs in
+  EmulatorJS' `start-clicked` event, which fires synchronously inside the "Power on" click, so it
+  counts as a user gesture.
 
 ### PWA
 
 `manifest.webmanifest`: `display: "fullscreen"`, `display_override: ["fullscreen", "standalone"]`,
-`orientation: "any"`, `theme_color`, `background_color`, and icons including maskable. Apple meta
-tags: `apple-mobile-web-app-capable`, status bar style, touch icons. A **one-time, dismissible hint on
-iOS Safari** (not in standalone mode) explains Share → "Add to Home Screen". **Still no service
-worker.**
+`orientation: "any"`, `id`, `theme_color` and `background_color` `#121016`, and SVG, 192, 512 and
+maskable-512 icons. Every page has the Apple tags (`apple-mobile-web-app-capable`,
+`black-translucent` status bar, title, touch icon). **No service worker.** A one-time, dismissible
+**iOS hint** ("Share → Add to Home Screen") appears on iPhone and iPad Safari when not running
+standalone. Dismissal is stored as `hint.ios` (ADR-0023).
 
-### Wake lock and visibility
+### Wake lock and backgrounding
 
-- Request a **Screen Wake Lock** while a game runs. Release it on pause or hidden, and re-acquire it
-  when visible again. Always in `try/catch`.
-- On `visibilitychange → hidden`: **pause emulation** (`emulator.pause()`). The existing SRAM flush
-  (ADR-0013) must still run first and be unchanged. Resume on visible only if we paused it.
+- `frontend/js/wakelock.js: keepAwake(true)` on game start requests a Screen Wake Lock. It is
+  released when the page is hidden and re-acquired when visible. Best effort.
+- `visibilitychange → hidden`: first the **unchanged SRAM flush** (ADR-0013), then `emulator.pause()`,
+  remembering that we paused. On visible, `emulator.play()` runs only if we paused it and there is no
+  open conflict.
 
-### Scaling
+### Scaling (`frontend/js/layout.js`, pure and unit-tested)
 
-- Modes (a setting **remembered per system**): `fit` (keep aspect ratio, the default), `integer`
-  (the largest integer multiple that fits, crisp, letterboxed) and `stretch`. Use
-  `image-rendering: pixelated` for `integer` (and optionally for `fit`).
-- Native aspect ratios: GBA 3:2 (240×160); GB/GBC 10:9 (160×144); NES 4:3 display (256×240 with
-  pixel aspect correction); SNES and Genesis 4:3; DS two stacked 4:3 screens (256×192 each, so 256×384
-  stacked or 512×192 side by side).
-- Layout is recomputed on `resize` and `orientationchange` (and `visualViewport` resize) **without
-  restarting the game**: CSS sizing of the canvas container only.
+- Modes are a setting **per system** (`scaling.<system>`): `fit` (the default, aspect preserved),
+  `integer` (the largest whole multiple of **device** pixels, letterboxed, falling back to fit below
+  1×), and `stretch` (the fit box scaled non-uniformly with a CSS transform to fill the area).
+  **DS never stretches**: touch mapping relies on the native aspect, so the HUD cycles only fit and
+  integer for DS.
+- Canvas `image-rendering: pixelated` is on for integer and stretch (RetroArch already renders with
+  `video_smooth = false`).
+- Native geometry (`systems.js: SYSTEMS_UI`): GBA 160 px high, 3:2; GB/GBC 144, 10:9; NES 240, 4:3;
+  SNES and Genesis 224, 4:3; N64 and PS 240, 4:3; DS from the melonDS output (ADR-0022).
+- `computeStageLayout()` returns the screen box, an optional stretch transform, and where the
+  controls go:
+  - **desktop (no touch):** screen in the safe area;
+  - **touch, portrait:** screen top-aligned and controls **below** (at least 236 px × control scale);
+  - **touch, landscape:** D-pad column left and buttons column right (176 px × scale each), screen in
+    the middle. Non-DS systems switch to **overlay** columns over the screen edges when the middle
+    would be shorter than 72 % of the height. DS never does.
+  - `reserveTop` keeps the HUD corner off a DS touch screen that reaches the top edge.
+- Relayout on stage `ResizeObserver`, `orientationchange`, `visualViewport` resize and setting
+  changes, coalesced into one rAF. It is CSS sizing only; **the game is never restarted.**
+- **EmulatorJS' `.ejs_parent` (`#game`) scrolls itself** when focus moves into its hidden UI, which
+  shifts the canvas by a few pixels. `player.js` pins `scrollTop`/`scrollLeft` to 0, found while
+  verifying DS touch.
 
-### Fullscreen HUD (`frontend/js/hud.js`)
+### HUD (`frontend/js/hud.js`)
 
-A minimal overlay that **auto-hides after ~2.5 s of inactivity** and reappears on pointer move, on a
-tap on a small edge handle, or on keyboard focus. Contents: menu (the existing cloud state actions,
-ADR-0014), save state, load state, mute, scaling, exit fullscreen, and the **sync LED**. It must
-never cover the virtual controls or the DS touch area. Showing or hiding it is a one-shot opacity
-transition (ADR-0020).
+A compact top-right toolbar with: power/exit, the **sync LED chip**, save state and load state (to
+the current cloud slot), mute, scaling (Fit/1:1/Fill), the DS layout (Stack/Side/Big) and swap
+buttons, fullscreen, and "More" (the menu with the slot select, resume last session, sync now,
+settings, and back to the shelf).
 
-**Sync LED:** the chip from ADR-0013 gets a small LED. It pulses only while `saving`, is steady
-green-ish when `synced`, amber when `offline`, and red when `conflict` or `error`, with text still
-available for screen readers. The states and the protocol are unchanged.
+- It **auto-hides after 2.5 s** of inactivity once the game runs. It comes back on mouse movement or
+  press, a Tab key or focus inside it, or a tap on the edge handle (top-right in landscape, top-centre
+  in portrait, because EmulatorJS' own menu toggle sits in the game box's top-right corner).
+- It stays visible while the menu or a dialog is open, and whenever the chip shows a conflict or
+  error.
+- When hidden, the mouse cursor is hidden too (`.stage.is-idle`), except over the DS touch screen.
+- **Sync LED** (memory-card light): `synced` steady green, `saving` pulsing, `offline` amber,
+  `conflict` and `error` red. The text stays in the chip (`role="status"`, `aria-live="polite"`).
+  States and protocol are unchanged (ADR-0013).
+
+### Pre-start
+
+`EJS_backgroundColor` is transparent and `.ejs_parent` is transparent until `.stage.is-running`, so
+the title card (boot overlay, now behind the game box) shows around EmulatorJS' restyled
+**"Power on"** button (`EJS_startButtonName`).
 
 ## Consequences
 
-- `player.js` is split: EmulatorJS boot and sync stay, while layout, fullscreen and HUD move to their
-  own modules. The conflict dialog, chip states and save behavior must keep working exactly as
-  before.
+- `player.js` keeps the EmulatorJS boot, the save plumbing and the state actions. Layout, fullscreen,
+  HUD, controls and DS touch live in their own modules. `player.js` is still the largest module
+  (about 690 lines). A future split could move the cloud-state helpers into `states.js`.
 - iPhone users get the best experience as a Home Screen web app; the hint explains this.
 
-## Where it will live
+## Where it lives
 
-`frontend/js/fullscreen.js`, `frontend/js/hud.js`, `frontend/js/scaling.js` (or inside `hud.js`),
-`frontend/css/player.css`, `frontend/manifest.webmanifest`, `frontend/pages/play.html`.
+`frontend/js/fullscreen.js`, `layout.js`, `hud.js`, `wakelock.js`, `player.js` (relayout,
+backgrounding, HUD wiring), `frontend/css/player.css`, `frontend/pages/play.html`,
+`frontend/manifest.webmanifest`.
 
-## How to verify (once implemented)
+## How to verify
 
-- Playwright (ADR-0024): the pseudo-fullscreen container fills the viewport and applies safe-area
-  variables on desktop, iPhone-sized WebKit and Pixel-sized Chromium.
-- Manual checklist (`docs/TESTING.md`, items 1-4 of the revamp section): desktop `F`/`Esc`, Android
-  orientation lock and wake lock, iPhone pseudo-fullscreen and Home Screen app, iPad.
+- `npm test`: `frontend/test/layout.test.js` (fit/integer/stretch, safe areas, portrait/landscape,
+  overlay fallback, DS never stretches, reserveTop).
+- `npm run test:e2e`: the stage fills the viewport on desktop, iPhone-sized WebKit and Pixel-sized
+  Chromium; safe-area variables are wired; the fullscreen toggle and the `F` key work.
+- Manual checklist items 1-4 in `docs/TESTING.md` on real devices.
 
 ## Changelog
 
-- 2026-11-30: proposed, from the owner's frontend revamp brief.
+- 2026-11-30: proposed.
+- 2026-11-30: implemented and accepted. Auto-fullscreen hooked on `start-clicked`; DS excluded from
+  stretch; EmulatorJS scroll pin; pre-start title card; HUD handle placement by orientation.

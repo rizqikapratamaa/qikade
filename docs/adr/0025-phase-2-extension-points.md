@@ -35,3 +35,4 @@ Each item above gets its own Accepted ADR when built. This one is then marked
 ## Changelog
 
 - 2026-11-30: proposed; carried over from the "Phase 2 hooks" section of the old `docs/DECISIONS.md`.
+- 2026-11-30 (frontend revamp): DS moved out of Phase 2: enabled by default and handled by ADR-0022. N64 and PS1 remain here.

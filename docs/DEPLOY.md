@@ -60,7 +60,7 @@ sudo chown -R 1000:1000 data   # the container runs as uid 1000 and only writes 
 DOMAIN=qikade.itsqika.com
 ORIGIN=https://qikade.itsqika.com
 DATA_DIR=/data
-ENABLED_SYSTEMS=gba,gb,gbc,nes,snes,genesis
+ENABLED_SYSTEMS=gba,gb,gbc,nes,snes,genesis,nds
 COOKIE_SECURE=true
 TRUST_PROXY=true
 AUTOSAVE_STATE_SECONDS=60
@@ -115,6 +115,8 @@ cd /opt/qikade/deploy && docker compose exec app node dist/cli.js rescan
 Files only need to be readable by uid 1000. `scp` normally creates mode 0644, which is enough.
 
 Optional GBA BIOS: put it at `data/bios/gba/gba_bios.bin`. Without it, mGBA uses its built-in HLE BIOS.
+DS games go in `data/roms/nds/`; melonDS boots without BIOS files. Optional `bios7.bin`, `bios9.bin` and
+`firmware.bin` go in `data/bios/nds/` (see ADR-0022 for the single-BIOS-URL limitation).
 
 ## 8. Play
 
@@ -151,11 +153,15 @@ cd deploy && docker compose up -d --build
 
 ## Enabling Phase 2 systems
 
-Add `nds`, `n64` or `psx` to `ENABLED_SYSTEMS` in `.env`, then run `docker compose up -d`. PS1 needs a
+DS is enabled by default. Add `n64` or `psx` to `ENABLED_SYSTEMS` in `.env`, then run `docker compose up -d`. PS1 needs a
 BIOS file (for example `scph5501.bin`) in `data/bios/psx/`; the player refuses to start a PS1 game
 without one. PS1 games must be single-file `.chd` or `.pbp`.
 
 ## Local development
+
+Tests: `npm test` (backend + frontend unit) and `npm run test:e2e` (Playwright; run
+`npx playwright install chromium webkit` once). Playwright is a dev dependency and is not in the
+production image.
 
 Without Docker, with Node 22+:
 

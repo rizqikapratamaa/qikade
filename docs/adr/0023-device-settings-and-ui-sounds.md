@@ -1,48 +1,67 @@
 # ADR-0023: Per-device settings and optional UI sounds
 
-- **Status:** Proposed (not implemented)
+- **Status:** Accepted
 - **Date:** 2026-11-30
-- **Related:** ADR-0020, ADR-0021, ADR-0022
+- **Related:** ADR-0019, ADR-0020, ADR-0021, ADR-0022
 
 ## Context
 
-The revamp adds several preferences: scaling, DS layout, control size and opacity, haptics, sounds,
-auto-fullscreen, left-handed mode, theme, and motion. They are about the device (a phone and a
-desktop want different layouts), not the account.
+The revamp adds several preferences that belong to the device rather than the account: a phone and a
+desktop want different layouts and control sizes.
 
 ## Decision
 
-- **`frontend/js/settings.js`** is the only module that touches these preferences. It exposes
-  `get(key)`, `set(key, value)`, `subscribe(key, fn)` and the defaults. Storage is **`localStorage`**
-  under one key (for example `qikade:settings:v1`) holding JSON, with **every access in
-  `try/catch`**; on failure it falls back to in-memory defaults.
-- **No backend endpoints for settings.** They are per device by design.
-- Keys (initial set): `scaling.<system>` (`fit` | `integer` | `stretch`, default `fit`),
-  `ds.layout` (`stacked` | `side` | `bigBottom`, default by orientation), `ds.swap` (bool),
-  `controls.size`, `controls.opacity`, `controls.leftHanded`, `haptics` (default on where
-  `navigator.vibrate` exists), `sounds` (**default off**), `autoFullscreen` (default on), `theme`
-  (`dark` default | `light` | `system`), `reducedMotion` (`system` default | `on`).
-- Existing `localStorage` keys used by the player (`qikade:savedir:<core>`, ADR-0012) stay where they
-  are. They are internal state, not settings.
-- **UI sounds:** very short tones synthesized with WebAudio (no audio files), **off by default**,
-  toggled in settings, and **never played while a game is running** (the player page plays none
-  after boot). The `AudioContext` is created lazily on the first sound after a user gesture.
+- **`frontend/js/settings.js`** is the only module that stores these preferences. Its API is
+  `get(key)`, `set(key, value)`, `subscribe(key | "*", fn)`, `DEFAULTS`, `reducedMotion()` and
+  `applyDocumentPrefs()`. Storage is **one JSON blob in `localStorage["qikade:settings:v1"]`**. Every
+  access is in `try/catch`, and on failure it keeps working in memory with the defaults.
+- **No backend endpoints for settings.**
+- Keys and defaults:
+
+| Key | Default | Values |
+| --- | --- | --- |
+| `theme` | `dark` | dark, light, system |
+| `motion` | `system` | system, reduce |
+| `sounds` | `false` | bool |
+| `autoFullscreen` | `true` | bool |
+| `haptics` | `true` | bool (only shown where `navigator.vibrate` exists) |
+| `controls.size` | `1` | 0.8-1.3 |
+| `controls.opacity` | `0.85` | 0.3-1 |
+| `controls.leftHanded` | `false` | bool |
+| `ds.layout` | `auto` | auto, stacked, side, bigBottom |
+| `ds.swap` | `false` | bool |
+| `state.slot` | `"1"` | 1-9, the cloud slot used by the HUD and menu |
+| `scaling.<system>` | `fit` | fit, integer, stretch (DS: fit, integer) |
+| `hint.ios` | `false` | the iOS hint was dismissed |
+
+- These stay separate: `qikade:savedir:<core>` (ADR-0012), the SRAM safety net in IndexedDB
+  (ADR-0013), and EmulatorJS' own `ejs-*` localStorage keys.
+- **Settings UI:** one `<dialog>` built by `frontend/js/settings-panel.js`, opened from the library
+  header and the player menu. Every control is bound to a key and applies live (theme and motion
+  immediately; controls and DS layout through `subscribe` → relayout).
+- **UI sounds (`frontend/js/sounds.js`):** very short tones synthesized with WebAudio (oscillator +
+  gain, no audio files). **Off by default.** Used for the cartridge tick, insert and power-on during
+  the launch, and the login chime. **The player page never imports `sounds.js`**, so nothing plays
+  while a game runs. The `AudioContext` is created lazily on the first sound, which follows a user
+  gesture.
 
 ## Consequences
 
 - Preferences do not follow the user to another device. This is intended.
-- A schema change bumps the storage key version, and the old one is migrated or ignored.
+- A schema change bumps the key (`…:v2`) and migrates or ignores the old one.
 
-## Where it will live
+## Where it lives
 
-`frontend/js/settings.js`, `frontend/js/sounds.js` (or inside `settings.js` if tiny), the settings UI
-in the library and player menus.
+`frontend/js/settings.js`, `settings-panel.js`, `sounds.js`; the consumers are `library.js`,
+`login.js`, `player.js`, `controls.js` and `transitions.js`.
 
-## How to verify (once implemented)
+## How to verify
 
-- With storage disabled (a private window, or blocked), the app still works with defaults.
-- Sounds stay silent on the player page while a game runs.
+- Open the site with storage blocked: everything works with the defaults.
+- The player imports no `sounds.js` (`grep -n sounds frontend/js/player.js` prints nothing).
 
 ## Changelog
 
-- 2026-11-30: proposed, from the owner's frontend revamp brief.
+- 2026-11-30: proposed.
+- 2026-11-30: implemented and accepted. Added `state.slot` and `hint.ios`; motion uses
+  `system | reduce`.

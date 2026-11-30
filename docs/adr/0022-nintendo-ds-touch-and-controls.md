@@ -1,101 +1,130 @@
 # ADR-0022: Nintendo DS: touch screen, layouts, controls
 
-- **Status:** Proposed (not implemented)
+- **Status:** Accepted
 - **Date:** 2026-11-30
-- **Related:** ADR-0008, ADR-0011, ADR-0012, ADR-0021, ADR-0023
+- **Related:** ADR-0008, ADR-0011, ADR-0012, ADR-0021, ADR-0023, ADR-0024
 
 ## Context
 
-The DS has two screens, and the bottom one is a touch screen. Playing on phones requires accurate
-touch mapping, layouts that adapt to orientation, and virtual controls that never cover the touch
-screen. The owner wants `nds` enabled by default.
+The DS has two screens, and the bottom one is a touch screen. It must respond to touch on phones and
+tablets and to mouse click-and-drag on desktop, with accurate coordinates, layouts that adapt to
+orientation, and virtual controls that never cover the touch screen.
 
-### Facts from the pinned EmulatorJS 4.2.3 (verified in source and core metadata on 2026-11-30)
+## Verified facts (EmulatorJS 4.2.3 + vendored melonDS, 2026-11-30)
 
-- `getCores()` maps `nds` → `["melonds", "desmume", "desmume2015"]`. **Only `melonds` is vendored**
-  (ADR-0011), so melonDS is the core.
-- melonDS `core.json`: `extensions: ["nds"]`, `save: "sav"`,
-  `options: {defaultWebGL2: true, supportsMouse: true}`.
-- `supportsMouse: true` sets `emulator.enableMouseLock`. EmulatorJS then calls
-  `canvas.requestPointerLock()` on click (in `emulator.js` near the canvas click handler). **Pointer
-  lock gives relative mouse motion, which is wrong for absolute touch-screen taps on desktop.** It must
-  be checked and probably disabled via the "lockMouse" setting (`changeSettingOption`), or overridden.
-- The melonDS libretro core exposes these options (from strings in `melonds_libretro.wasm`):
-  `melonds_screen_layout` (values include `Top/Bottom`, `Bottom/Top`, `Left/Right`, `Right/Left`,
-  `Top Only`, `Bottom Only`, and a hybrid mode), `melonds_swapscreen_mode`, `melonds_touch_mode`
-  (values include `Joystick` and `Disabled`; the mouse/touch value still needs confirming),
-  `melonds_hybrid_small_screen`, `melonds_screen_gap`, `melonds_boot_directly`,
-  `melonds_use_fw_settings`, `melonds_console_mode`.
-- EmulatorJS has an `nds` control scheme (`getControlScheme() === "nds"`) and, when entering its
-  fullscreen, locks orientation to **portrait** for `nds`.
-- melonDS can boot DS games without BIOS/firmware dumps (built-in FreeBIOS / generated firmware). This
-  is **believed, and must be verified** on a real ROM. The strings also reference `dsi_bios7.bin`, but
-  DSi mode is out of scope.
+All of this was verified with an original homebrew **DS touch test cartridge**
+(`scripts/testrom/ds/`). Its ARM7 reads the touch controller over SPI and publishes
+`{x, y, pen-down}` in main RAM; its ARM9 draws a dot where touched and turns the top screen green
+while A is held. The tests read that RAM straight out of the emulator heap.
+
+- `getCores()` maps `nds` → melonds / desmume / desmume2015. **Only melonDS is vendored**, so melonDS
+  is the core. `core.json`: `save: "sav"`, `supportsMouse: true`, `defaultWebGL2: true`.
+- **It boots without any BIOS or firmware file** (melonDS built-in fallback, direct boot). This was
+  shown with the homebrew cart; a commercial ROM still needs confirming.
+- Core options (from `gameManager.getCoreOptions()`):
+  - `melonds_touch_mode`: `Mouse` (default) | `Touch` | `Joystick` | `disabled`
+  - `melonds_screen_layout`: `Top/Bottom` | `Bottom/Top` | `Left/Right` | `Right/Left` | `Top Only` |
+    `Bottom Only` | `Hybrid Top` | `Hybrid Bottom`
+  - `melonds_swapscreen_mode`: `Toggle` | `Hold`
+  - `melonds_screen_gap`: 0-126
+  - `melonds_hybrid_small_screen`: `Bottom` | `Top` | `Duplicate`
+  - also `melonds_boot_directly` and `melonds_console_mode`
+- **`Mouse` mode is a relative cursor** (mouse deltas), which is wrong for a stylus. **`Touch` mode
+  reads RetroArch's absolute pointer**, which the web input driver takes from
+  `touchstart/touchmove/touchend` listeners on the canvas, registered by the core's Emscripten glue.
+  Mouse events do not drive the pointer in `Touch` mode.
+- The core maps canvas coordinates to the bottom screen itself, including RetroArch's letterboxing,
+  and **ignores touches on the top screen**.
+- Output sizes (`getVideoDimensions`, gap 0): stacked 256×384, side by side 512×192, Hybrid Bottom
+  **772×384**. In the hybrid layout the big screen is 2× on the left, at x = 2 (772 = 2 + 512 + 2 +
+  256), followed by the small-screen column.
+- **Changing `melonds_screen_layout` at runtime (`changeSettingOption`) takes effect immediately
+  without restarting the game**, including on device rotation.
+- RetroArch computes pointer coordinates as `targetX × devicePixelRatio ÷ canvas.width` (same for y),
+  i.e. it assumes the canvas backing store is exactly CSS size × DPR. In headless Chromium with an
+  emulated DPR the backing store stayed at CSS size, so every touch landed off-screen. On real
+  devices the sizes match. The fix is below.
+- With `supportsMouse`, EmulatorJS requests pointer lock on canvas clicks (`enableMouseLock`). The
+  `lockMouse` setting turns that off.
+- Emscripten's touch handler only reads `touches`, `changedTouches`, `targetTouches` and each touch's
+  `identifier` and client/page/screen coordinates. **A plain `Event` carrying those properties works
+  in every browser**, no `Touch` constructor needed (Firefox desktop has none).
+- `EJS_defaultOptions` alone is not enough on a fresh browser: `getCoreSettings()` writes nothing to
+  the core options file when EmulatorJS has no saved settings. The defaults are applied at startup
+  via `changeSettingOption` → `menuOptionChanged` → `gameManager.setVariable`, which does reach the
+  core. Qikade re-applies its DS options on game start anyway.
 
 ## Decision
 
-- **Enable `nds` by default:** `ENABLED_SYSTEMS` default and `.env.example` become
-  `gba,gb,gbc,nes,snes,genesis,nds` (update ADR-0008 and ADR-0015 when this is done).
-- **Layout is driven by core options where possible.** Set `melonds_screen_layout` and
-  `melonds_swapscreen_mode` through EmulatorJS' documented core-options mechanism
-  (`EJS_defaultOptions` before boot, `changeSettingOption`/`gameManager.setVariable` at runtime), and
-  size the single canvas in CSS for the resulting aspect: stacked 256×384, side by side 512×192, or the
-  large-bottom/hybrid variant. **The implementer must confirm** that changing the layout at runtime
-  takes effect without restarting the game. If it does not, apply it on next boot and say so in the UI.
-- **Layouts:** *stacked* (portrait default), *side by side* (landscape default), and *large bottom
-  screen*, plus a **swap screens** toggle. They can be switched at runtime and are remembered per
-  device (ADR-0023). Orientation lock follows the layout (portrait for stacked) via `fullscreen.js`
-  (ADR-0021).
-- **Touch input: verify built-in handling first.** If EmulatorJS and melonDS map canvas
-  pointer/touch events to the DS touch screen correctly (tap, drag, hold; mouse and touch), use them.
-  Otherwise add a thin layer of our own:
-  - a transparent overlay over the **bottom screen only**, with `touch-action: none` and Pointer
-    Events (`pointerdown`, `pointermove`, `pointerup`, `pointercancel`, `setPointerCapture`) for touch,
-    pen and mouse;
-  - a **pure function** `mapPointerToDsTouch(rect, layout, x, y) -> {x, y} | null` in
-    `frontend/js/ds-touch.js` that maps a client point to DS coordinates (0-255, 0-191), clamps to the
-    screen, returns `null` for the top screen or gaps, and handles every layout, swap, orientation and
-    scaled container. It must be unit-tested;
-  - delivers the mapped coordinates through whatever mechanism 4.2.3 actually exposes: the libretro
-    pointer/mouse device via `gameManager.simulateInput` or `Module` calls, or synthetic events on the
-    canvas. **Do not invent an API. Read `emulator.js`/`GameManager.js` and record the mechanism and
-    its source location here.**
-- **Desktop mouse:** click and drag on the bottom screen acts as the stylus; the cursor is visible
-  only over the bottom screen while playing and hidden elsewhere after inactivity. No pointer lock.
-- **Virtual controls (`frontend/js/controls.js`), touch devices only:** D-pad, A B X Y, L R, Start,
-  Select. **They never cover the bottom screen:** in portrait they sit below the screens; in landscape
-  the D-pad is on the left, buttons on the right, and the screens in the middle. Size, opacity and
-  left-handed mode are configurable, with optional haptics via `navigator.vibrate` (ADR-0023).
-  **Multi-touch:** holding a D-pad direction while tapping the touch screen with another finger must
-  work. Track pointers by `pointerId`; never use one global "is touching" flag. Decide whether this
-  replaces EmulatorJS' built-in virtual gamepad for DS (likely yes, through `EJS_VirtualGamepadSettings`
-  or by hiding it) and record the choice. Other systems keep landscape-first controls.
-- **BIOS/firmware:** optional if melonDS boots without them. `bios7.bin`, `bios9.bin` and
-  `firmware.bin` in `data/bios/nds/` are used when present (they are already in the `SYSTEMS`
-  preference list). Note: the generic plumbing passes only **one** `EJS_biosUrl`. Supplying all three
-  files probably needs `EJS_externalFiles` or a zip, which must be **verified** and then recorded here
-  and in ADR-0008.
-- **Save path:** melonDS saves `.sav` into its own `/data/saves/<library name>/` folder. ADR-0012's
-  learned-folder logic covers this, but it must be verified on a real DS ROM.
+- **`nds` is enabled by default** (`ENABLED_SYSTEMS` default and `.env.example`).
+- **Boot options** (`EJS_defaultOptions`), re-applied on game start: `melonds_touch_mode: "Touch"`,
+  `melonds_screen_layout: <layout>`, `melonds_screen_gap: "0"`,
+  `melonds_hybrid_small_screen: "Top"`, `lockMouse: "disabled"`, `virtual-gamepad: "disabled"`.
+- **Layouts:** *stacked* (`Top/Bottom`, the portrait default), *side by side* (`Left/Right`, the
+  landscape default), and *large touch screen* (`Hybrid Bottom` with the top screen small on the
+  right). **Swap** gives `Bottom/Top` / `Right/Left`; it is not offered for the large layout.
+  Setting `ds.layout` is `auto | stacked | side | bigBottom` (auto follows orientation), plus
+  `ds.swap`. The HUD cycles the layout and toggles swap at runtime, and changes apply live. The stage
+  is laid out for the real output size (`getVideoDimensions` is re-checked 400 ms after a change).
+  Orientation lock in native fullscreen follows the layout (ADR-0021).
+- **Touch layer (`frontend/js/ds-touch.js`):** a transparent `#ds-touch` element positioned over the
+  bottom screen, **outside EmulatorJS' DOM** (so taps do not toggle EmulatorJS' menu bar), with
+  `touch-action: none` and Pointer Events for touch, pen and mouse.
+  - The first pointer down becomes the stylus, with pointer capture. Other pointers on the overlay
+    are ignored.
+  - Each event is mapped with **`mapPointerToDsTouch(rect, layout, x, y, {clamp})`** (pure,
+    unit-tested): client point → DS pixel (0-255, 0-191) or `null` for anything not on the touch
+    screen. Drags are clamped to the edge.
+  - The point is converted back to the client position of that pixel's centre
+    (`dsTouchToClient`), then corrected for a lagging canvas backing store
+    (**`coreClientPoint`**, the identity when backing = CSS × DPR), and finally dispatched to the
+    canvas as a synthetic `touchstart` / `touchmove` / `touchend`.
+  - The overlay is re-placed on relayout and on canvas resize. The mouse cursor is a crosshair there.
+- **Virtual controls (`frontend/js/controls.js`), on touch devices for every system:** EmulatorJS'
+  own virtual gamepad is turned off (setting plus a CSS hide). Our controls:
+  - two zones from `layout.js`: below the screens in portrait; left and right columns in landscape,
+    clear of the screens;
+  - shoulder buttons on top, D-pad or face buttons in the middle, and Select/Start (Mode/Start for
+    MD) at the bottom;
+  - the face layout per system from `systems.js: CONTROL_SETS`, using RetroPad ids as in
+    EmulatorJS' own control schemes (A=8, B=0, X=9, Y=1, L=10, R=11, Select=2, Start=3, D-pad 4-7;
+    MD A=1, B=0, C=8, Mode=2);
+  - the D-pad is one element whose direction comes from the touch position, with 8-way diagonals
+    and a dead zone;
+  - **multi-touch:** every pointer is tracked by `pointerId` and captured on its zone, the union of
+    held inputs is diffed against what was sent, and inputs go through
+    `gameManager.simulateInput(0, id, 0|1)`. A thumb on the D-pad and a finger on the touch screen
+    work together;
+  - settings `controls.size` (0.8-1.3), `controls.opacity`, `controls.leftHanded` (swaps the zones),
+    and `haptics` (`navigator.vibrate(10)` on a new press). Everything is released on blur or hide.
+- **BIOS/firmware:** optional. If `data/bios/nds/` has files, the first one in preference order
+  (`bios7.bin`, `bios9.bin`, `firmware.bin`) is passed as `EJS_biosUrl`. **Limitation:** EmulatorJS
+  takes a single BIOS URL, so a full real-BIOS setup (all three files) is not wired up. It is not
+  needed for DS-mode games under melonDS.
 
 ## Consequences
 
-- DS adds the most complex input code in the app. Keep it isolated in `ds-touch.js` and `controls.js`.
-- Facts marked "verify" are assumptions until someone tests them on a DS ROM the owner owns.
+- A future EmulatorJS or melonDS upgrade must re-run the DS e2e tests and the unit tests. The pointer
+  formula and the hybrid geometry are empirical.
+- Not yet verified on a commercial DS ROM: in-game saves (`.sav` in melonDS' own save folder; the
+  learned-folder logic of ADR-0012 should cover it) and booting without BIOS.
 
-## Where it will live
+## Where it lives
 
-`frontend/js/ds-touch.js`, `frontend/js/controls.js`, `frontend/css/player.css`,
-`backend/src/config.ts` (default `ENABLED_SYSTEMS`), `.env.example`, `docs/TESTING.md`.
+`frontend/js/ds-touch.js`, `controls.js`, `systems.js`, `layout.js`, `player.js` (DS options,
+overlay placement), `frontend/css/player.css`, `backend/src/config.ts` (default `ENABLED_SYSTEMS`),
+`.env.example`, `scripts/testrom/ds/`.
 
-## How to verify (once implemented)
+## How to verify
 
-- Unit tests for `mapPointerToDsTouch`: every layout and orientation, swap, edge clamping, top-screen
-  rejection, scaled and rotated containers.
-- Manual checklist item 5 (revamp section): tap, drag and hold on phone, tablet and desktop;
-  multi-touch; layouts and swap; rotation does not reset the game; the in-game save syncs.
+- `npm test`: `frontend/test/ds-touch.test.js` covers every layout, swap, edge clamping, top-screen
+  rejection, scaled and letterboxed containers, the measured browser values, and DPR compensation.
+- `npm run test:e2e`: "DS: pressing the bottom screen reaches the core" (desktop mouse, Pixel touch
+  via CDP) and "DS multi-touch".
+- Manual checklist item 5 in `docs/TESTING.md` on real phones and tablets.
 
 ## Changelog
 
-- 2026-11-30: proposed, from the owner's frontend revamp brief, with facts checked against the
-  vendored 4.2.3 source and the melonDS core metadata.
+- 2026-11-30: proposed.
+- 2026-11-30: implemented and accepted. Replaced every "verify" item with what was measured using the
+  DS test cartridge (touch mode, geometry, runtime layout changes, DPR formula, BIOS-free boot).

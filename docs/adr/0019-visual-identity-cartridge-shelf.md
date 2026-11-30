@@ -1,67 +1,90 @@
 # ADR-0019: Visual identity: the cartridge shelf
 
-- **Status:** Proposed (not implemented)
+- **Status:** Accepted
 - **Date:** 2026-11-30
-- **Related:** ADR-0018 (to be superseded in part), ADR-0020, ADR-0023
+- **Related:** ADR-0018 (superseded), ADR-0020, ADR-0023, ADR-0007
 
 ## Context
 
-The Phase 1 UI looks like a generic dark dashboard. The owner wants a distinctive identity, without
-using any copyrighted or trademarked material, while keeping the stack (vanilla HTML/CSS/ES modules)
-and the CSP/COEP constraints (ADR-0007).
+The Phase 1 UI looked like a generic dark dashboard. The owner wanted a distinctive identity, without
+any copyrighted or trademarked material, while keeping the stack (vanilla HTML/CSS/ES modules) and
+the CSP/COEP constraints (ADR-0007).
 
 ## Decision
 
 **Concept: the cartridge shelf.** Qikade is a private shelf of cartridges, and interactions feel
 physical.
 
-- **Library:** games are stylized, generic cartridge or card shapes standing on shelves. Each system
-  has its **own invented silhouette and accent colour**, drawn in CSS/SVG by us. They must not copy
-  any real console's colours or shapes too literally. The top shelf is **"Continue"** (recently
-  played). Below it, one shelf per system.
-- **System labels in the UI** are neutral plain-text tags such as "GBA", "GB", "GBC", "NES",
-  "SNES", "MD", "DS". **No console logos, mascots, characters, commercial cover art, or manufacturer
-  or brand names used as branding.**
-- **Brand:** a custom "Qikade" wordmark and a favicon drawn as **original inline SVG**, not derived
-  from any existing logo. A restrained palette with **one signature accent**.
-- **Typography:** one display font and one text font, **open-licensed (OFL or similar), subset,
-  `woff2`, self-hosted** under `frontend/fonts/` with their license files. No Google Fonts or any CDN
-  (ADR-0007).
-- **Design tokens:** a single `frontend/css/tokens.css` defines colours, spacing scale, radius scale,
-  shadow scale, typography, z-index layers and motion durations/easings as CSS custom properties.
-  Other CSS uses only tokens, never raw values for these.
-- **Themes:** dark by default and a light theme, both defined in `tokens.css`, switched by
-  `[data-theme]` and/or `prefers-color-scheme`. Contrast must meet **WCAG AA** in both.
-- **Login page:** the strongest brand moment. It has a lightweight animated scene (CSS or a small
-  canvas) that is **stopped the moment the user logs in** and is **never present on the player page**.
-- **Empty states with personality**, for example "The shelf is empty. Drop a ROM in `data/roms/`."
-- **Skeleton loaders** while the library loads, sized like the final cards so there is no layout
-  shift.
-- **Toast notifications** replace ad-hoc status lines.
+- **Library:** each game is a generic cartridge drawn with CSS `clip-path` silhouettes
+  (`frontend/css/carts.css`). Each system has an **invented silhouette and accent colour**:
+  `wide` (GBA), `tall` (GB/GBC), `block` (NES), `round` (SNES), `slab` (MD), `mini` (DS), `wing`
+  (N64), `disc` (PS). The accents are the `--sys-*` tokens. A cream paper label carries a dark tag
+  chip, the title in the display font, and an accent stripe. Grip ridges are a repeating gradient.
+  Cartridges stand on a horizontally scrolling `.shelf-row` above a wooden `.plank`. The top shelf is
+  **"Continue"** (up to 8 most recently played); below it is one shelf per enabled system.
+- **System labels in the UI are neutral plain-text tags** (`GBA`, `GB`, `GBC`, `NES`, `SNES`, `MD`,
+  `DS`, `N64`, `PS`) from `frontend/js/systems.js`. **No console logos, mascots, characters,
+  commercial cover art, or manufacturer or brand names used as branding.** The backend
+  `SYSTEMS[*].label` (ADR-0008) stays internal and is no longer shown.
+- **Brand:** an original wordmark: a cartridge mark (inline SVG: chamfered body, label window, grip
+  lines) plus "QIKADE" in the display font, uppercase, tracked. The favicon and PWA icons are drawn
+  from the same mark (`frontend/icons/icon.svg`, with PNG 192/512, maskable 512 and apple-touch 180
+  rendered from it).
+- **Palette:** warm ink background `#121016`, cream text `#f3ecdf`, and **one signature accent:
+  "signal coral" `#ff6a3d`** (light theme: `#c4401a` for AA contrast on cream).
+- **Typography:** display **Chakra Petch** (600/700) and text **Inter** (variable), both **SIL OFL
+  1.1**. They are the latin-subset `woff2` files from the `@fontsource` npm packages, vendored in
+  `frontend/fonts/` with their OFL license texts. They are self-hosted and preloaded, with
+  `font-display: swap`. No Google Fonts and no CDN.
+- **Design tokens:** `frontend/css/tokens.css` holds the colours, the spacing scale (`--s-*`, 4 px
+  base), the radius scale (`--r-*`), shadows (`--sh-*`), typography, motion durations and easings
+  (`--d-*`, `--ease-*`), z-index layers (`--z-*`), touch-target size, and system accents. Other CSS
+  uses tokens for these, never raw values. The one exception is the EmulatorJS overrides and the
+  player's fixed-colour overlays over game video.
+- **Themes:** dark by default. Light is set with `[data-theme="light"]`, and "Match system" with
+  `[data-theme="system"]` plus `prefers-color-scheme`. `settings.applyDocumentPrefs()` applies the
+  choice at the top of each page module. There is no inline script (strict CSP), so a user who chose
+  light may see one dark frame before the module runs. That is accepted.
+- **Login page** is the brand moment (motion in ADR-0020): a slow conveyor of cartridge silhouettes
+  on a shelf, a static perspective floor, a soft accent glow, and the wordmark. The sign-in button
+  reads "Power on" with a small LED.
+- **Empty state:** "The shelf is empty. Drop a ROM in `data/roms/<system>/` on the server." There is
+  also a no-results message for search.
+- **Skeleton shelves** are in the static HTML, sized like real shelves, so there is no layout shift.
+- **Toasts** (`frontend/js/toast.js`, a polite live region) replace ad-hoc status lines.
+- **Accessibility:** cartridges are links with a full `aria-label` (title, tag, save state, last
+  played). A visible focus ring (`--c-focus`) follows the silhouette (drop-shadow on the tilt layer).
+  A skip link, `/` focuses search, and arrow keys move between cartridges and shelves.
 
 ## Alternatives considered
 
-- Real box art or console imagery: legally off-limits (ADR-0002 non-goals).
-- A component library or CSS framework: violates the no-framework stack (ADR-0003).
+- Real box art or console imagery: legally off-limits (ADR-0002).
+- A component library or CSS framework: violates ADR-0003.
+- A single variable display font: Chakra Petch's static weights are 10 KB each, smaller than a
+  variable file.
 
 ## Consequences
 
-- `library.js` and the library CSS are largely rewritten. The data flow (`/api/library`) is
-  unchanged.
-- `SYSTEMS[*].label` stays the internal label. The UI tag comes from a frontend map (system id →
-  short tag, silhouette, accent), and adding a console means adding an entry there.
+- Adding a system means a `SYSTEMS_UI` entry (tag, shape, native geometry), a `--sys-<id>` token and,
+  if needed, a new silhouette in `carts.css`.
+- Font updates are manual (copy new `woff2` files and licenses from `@fontsource`).
 
-## Where it will live
+## Where it lives
 
-`frontend/css/tokens.css`, `frontend/css/*.css`, `frontend/fonts/`, `frontend/js/library.js`,
-`frontend/pages/*.html`, `frontend/icons/`.
+- `frontend/css/tokens.css`, `base.css`, `carts.css`, `library.css`, `login.css`
+- `frontend/fonts/` (woff2 + OFL texts), `frontend/icons/`, `frontend/manifest.webmanifest`
+- `frontend/js/systems.js` (tags, shapes, native geometry, control sets), `library.js`, `toast.js`
+- `frontend/pages/login.html`, `index.html` (inline SVG mark, skeleton markup)
 
-## How to verify (once implemented)
+## How to verify
 
-- No third-party requests in the DevTools Network tab. All fonts are `woff2` from `/fonts/`.
-- An automated contrast check, or manual inspection, at AA for both themes.
-- Grep the repo for console brand names in UI strings: only plain short tags appear.
+- `npm run test:e2e`: login renders, library renders, cartridges are focusable (ADR-0024).
+- DevTools Network panel: every request is same-origin; fonts come from `/fonts/*.woff2`.
+- `grep -rniE "nintendo|sega|sony|playstation|game ?boy|genesis" frontend/pages frontend/js frontend/css`
+  finds only the internal system id `genesis` in code, never in visible UI text.
 
 ## Changelog
 
 - 2026-11-30: proposed, from the owner's frontend revamp brief.
+- 2026-11-30: implemented and accepted. Recorded the chosen fonts, palette, silhouettes, theme
+  mechanism and the one-frame theme flash trade-off.

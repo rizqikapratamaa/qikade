@@ -80,3 +80,4 @@ Dockerfile · .env.example · .gitignore · .dockerignore · AGENTS.md · CLAUDE
 ## Changelog
 
 - 2026-11-30: created.
+- 2026-11-30 (frontend revamp): added self-hosted OFL fonts in `frontend/fonts/` (ADR-0019), frontend unit tests in `frontend/test/` (run by `npm test`), and `@playwright/test` as a devDependency with `e2e/` and `playwright.config.js` (ADR-0024). The frontend now has more modules: `tokens/base/carts/library/login/player.css`, and `settings, settings-panel, toast, sounds, systems, transitions, layout, fullscreen, wakelock, hud, controls, ds-touch` in `js/`.

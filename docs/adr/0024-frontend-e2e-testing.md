@@ -1,46 +1,76 @@
-# ADR-0024: Frontend end-to-end testing with Playwright
+# ADR-0024: Frontend testing: unit tests and Playwright end-to-end
 
-- **Status:** Proposed (not implemented)
+- **Status:** Accepted
 - **Date:** 2026-11-30
 - **Related:** ADR-0017, ADR-0020, ADR-0021, ADR-0022
 
 ## Context
 
-Today only the backend has automated tests (ADR-0017). The revamp adds layout, fullscreen, motion and
-DS input logic that can regress silently.
+Until the revamp only the backend had automated tests (ADR-0017). The revamp added layout,
+fullscreen, motion and DS input logic that can regress silently, and some of it can only be checked
+in a real browser running the real core.
 
 ## Decision
 
-- **Playwright** as a **devDependency only**. It must never be in the production image: the Dockerfile
-  already prunes dev dependencies, so keep it that way. Tests live in `e2e/`; config in
-  `playwright.config.ts`; run with `npm run test:e2e`. `npm test` stays backend-only and fast.
-- The server under test is started by Playwright's `webServer` using `tsx backend/src/server.ts` with
-  a temp `DATA_DIR`, `ORIGIN=http://localhost:<port>`, `COOKIE_SECURE=false`. A test user is created
-  through the CLI with `--password-stdin` and a random password, and the homebrew test ROM from
-  `scripts/testrom` (ADR-0017) is built into the temp ROM dir. No commercial ROMs.
-- **Projects:** desktop Chromium; an **iPhone-sized WebKit** viewport; a **Pixel-sized Chromium**
-  viewport.
-- **Required specs:** the login page renders; the library renders and cartridges are focusable by
-  keyboard; the player route loads **without console errors** (allow-list only the known localhost
-  EmulatorJS update-check CSP error, ADR-0007); the pseudo-fullscreen container fills the viewport and
-  applies `env(safe-area-inset-*)` (check computed padding against CSS variables); `reducedMotion:
-  'reduce'` disables the launch sequence; the save-sync smoke flow with the test ROM: boot, simulate A
-  through `gameManager.simulateInput`, wait for `Synced`, wipe storage, reload, save restored.
-- **Unit tests for pure frontend functions** (for example `mapPointerToDsTouch`, scaling math) run under
-  `node:test`, importing the ES modules directly. That is why such functions must not touch the DOM
-  (ADR-0022).
+**Pure frontend logic is unit-tested with `node:test`.** `frontend/test/*.test.js` import the ES
+modules directly: `ds-touch.js` (mapping, clamping, layouts, DPR compensation) and `layout.js`
+(scaling and control placement). Such modules must not touch the DOM at import time. They run as part
+of `npm test`, together with the backend tests.
+
+**End-to-end tests with Playwright** (`@playwright/test`, a **devDependency only**). The Dockerfile's
+`npm prune --omit=dev` keeps it out of the image, and `.dockerignore` excludes `e2e/`,
+`frontend/test/` and the config. Run with `npm run test:e2e`; browsers come from
+`npx playwright install chromium webkit`.
+
+- `e2e/server.mjs` (Playwright `webServer`) starts a throwaway instance on port 3100 with a fresh
+  `.e2e-data/` (gitignored). It fetches EmulatorJS if missing, builds the **two homebrew test
+  cartridges** (GBA SRAM counter, DS touch probe; this needs clang with the ARM target, and tests
+  needing a ROM skip without it), and creates a user with a random password written to
+  `.e2e-data/credentials.json`.
+- `e2e/global-setup.mjs` signs in **once** through the API and saves `storageState`, because the
+  login endpoint is rate-limited to 5 attempts per minute per IP by design. Only the "signed out"
+  tests use the real form.
+- **Projects:** `desktop-chromium` (1280×800), `iphone-webkit` (iPhone 13 profile) and
+  `pixel-chromium` (Pixel 7 profile).
+- **Specs** (`e2e/app.spec.js`):
+  - the login page renders, and the scene is removed after signing in;
+  - the library renders and cartridges are focusable;
+  - the player route has no console errors (allow-list: the CSP-blocked EmulatorJS update check,
+    reported as "Failed to fetch" or "Load failed" depending on the engine, the by-design 404 for "no
+    cloud save", and wake-lock denials); the stage fills the viewport; safe-area variables are
+    wired; `crossOriginIsolated`;
+  - the fullscreen toggle and the `F` key;
+  - reduced motion skips the launch, and full motion runs it (desktop only);
+  - **GBA save sync** after the revamp: boot, press A through `simulateInput`, see `Synced`, check the
+    server bytes, and assert no running animations (desktop only);
+  - **DS touch:** desktop mouse and Pixel touch through CDP `Input.dispatchTouchEvent`, reading the
+    test cart's touch RAM from the emulator heap;
+  - **DS multi-touch** (Pixel): D-pad held plus a second finger on the screen.
+
+  Emulator-heavy specs skip on WebKit, where the core runs too slowly under automation; the manual
+  checklist covers it.
 
 ## Consequences
 
-- WebKit in Playwright is not real iOS Safari: fullscreen and safe-area behavior still need the manual
-  device checklist.
-- CI is not set up. Tests are run locally before commits that touch the frontend.
+- Playwright WebKit is not iOS Safari and Pixel emulation is not a phone. Fullscreen, safe areas,
+  orientation lock, wake lock and real touch latency still need the manual device checklist
+  (`docs/TESTING.md`).
+- **Emulated device pixel ratios in headless Chromium leave the canvas backing store at CSS size.**
+  This is how the DPR-compensation bug (ADR-0022) was found; keep a non-1 DPR profile in the matrix.
+- No CI is set up. Run `npm test && npm run test:e2e` before committing frontend changes.
 
-## Where it will live
+## Where it lives
 
-`e2e/*.spec.ts`, `playwright.config.ts`, `frontend/test/*.test.js` (pure-function unit tests),
-`package.json` scripts.
+`playwright.config.js`, `e2e/server.mjs`, `e2e/global-setup.mjs`, `e2e/app.spec.js`,
+`frontend/test/*.test.js`, `package.json` scripts `test` and `test:e2e`.
+
+## How to verify
+
+`npm test` (55 tests on 2026-11-30: 32 backend + 23 frontend unit) and `npm run test:e2e`
+(23 passed, 7 skipped by design).
 
 ## Changelog
 
-- 2026-11-30: proposed, from the owner's frontend revamp brief.
+- 2026-11-30: proposed.
+- 2026-11-30: implemented and accepted. Added global sign-in (rate limit), the DS heap-reading
+  technique, CDP touch, and the skip matrix.

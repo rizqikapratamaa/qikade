@@ -77,3 +77,4 @@ login and a ROM Range request. This was done on 2026-11-30.
 ## Changelog
 
 - 2026-11-30: created.
+- 2026-11-30 (frontend revamp): the `ENABLED_SYSTEMS` default in `.env.example` and the dev compose now includes `nds`. Playwright is a devDependency only; `npm prune --omit=dev` removes it, and `.dockerignore` excludes `e2e/`, `frontend/test/`, `.e2e-data/` and the Playwright config.

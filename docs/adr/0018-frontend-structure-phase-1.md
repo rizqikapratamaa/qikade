@@ -1,8 +1,9 @@
 # ADR-0018: Frontend structure and UI (Phase 1)
 
-- **Status:** Accepted. The visual and interaction parts are to be superseded by ADR-0019 to
-  ADR-0024 when they are implemented. The module and page rules below stay valid unless those ADRs
-  change them.
+- **Status:** Superseded by ADR-0019 (visual identity), ADR-0020 (motion), ADR-0021 (player
+  layout, fullscreen, HUD). **The rules in the "Rules" list below still apply** (pages only through
+  routes, one module entry per page, no `innerHTML` with data, all network calls through `api.js`,
+  `sync.js` UI-agnostic).
 - **Date:** 2026-11-30
 - **Related:** ADR-0003, ADR-0007, ADR-0012, ADR-0013
 
@@ -64,3 +65,4 @@ top-left. The conflict dialog is a `<dialog>` that cannot be dismissed with Esca
 ## Changelog
 
 - 2026-11-30: created.
+- 2026-11-30 (frontend revamp): superseded. `css/app.css` was removed; see ADR-0019 to ADR-0021 for the current structure.

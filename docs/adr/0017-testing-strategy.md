@@ -58,3 +58,4 @@ owner on real devices, and a list of what was already verified in a browser.
 ## Changelog
 
 - 2026-11-30: created.
+- 2026-11-30 (frontend revamp): `npm test` now also runs frontend unit tests (`frontend/test/*.test.js`). Added the DS touch test cartridge (`scripts/testrom/ds/`: ARM9 + ARM7 C, built with clang and a hand-written NDS header) and the Playwright suite (ADR-0024).

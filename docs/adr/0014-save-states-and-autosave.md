@@ -53,3 +53,4 @@ follow them across devices and a "resume where I left off" that needs no action.
 
 - 2026-11-30: created. Autosave not yet observed in a real browser (the dev pane was hidden, and
   autosave skips hidden tabs by design).
+- 2026-11-30 (frontend revamp): the HUD has one-tap save-state and load-state buttons for the current cloud slot. The slot is remembered per device (`state.slot`, ADR-0023). The endpoints and semantics are unchanged.

@@ -85,3 +85,4 @@ running was verified.
 ## Changelog
 
 - 2026-11-30: created.
+- 2026-11-30 (frontend revamp): **COOP `same-origin` + COEP `require-corp` are now sent on every page** (login, library, player), not just the player. All pages are same-origin only, and a shared cross-origin-isolated browsing context group lets library ↔ player cross-document view transitions run (ADR-0020). The CSP is unchanged: fonts are same-origin `woff2` (`font-src 'self'`), and `'unsafe-eval'` is still player-only. Test: "public endpoints and page redirects" asserts COOP/COEP on `/login`.

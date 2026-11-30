@@ -95,3 +95,4 @@ reload, and the cloud save loads.
 ## Changelog
 
 - 2026-11-30: created.
+- 2026-11-30 (frontend revamp): new integration points: `EJS_defaultOptions` (`virtual-gamepad` and `lockMouse` disabled; melonDS touch mode, layout, gap and hybrid small screen), `EJS_startButtonName: "Power on"`, `EJS_Buttons.fullscreen = false` (`fullscreen.js` is the single state machine), a transparent `EJS_backgroundColor`, `emulator.on("start-clicked")` (auto-fullscreen within the user gesture), `changeSettingOption` on game start to re-apply those options, `gameManager.simulateInput` for our virtual controls, and `getVideoDimensions` for DS geometry. `#game` (`.ejs_parent`) scroll is pinned to 0, because EmulatorJS scrolls it when focus moves into its hidden UI. Note: on a fresh browser `getCoreSettings()` writes no `EJS_defaultOptions` into the core options file; they reach the core at startup through `changeSettingOption`. See ADR-0021 and ADR-0022.
