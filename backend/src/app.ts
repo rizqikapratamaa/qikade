@@ -17,19 +17,19 @@ import { sweepTmpFiles } from "./fsutil.js";
 // and SVG markup). No 'unsafe-inline' scripts and no third-party origins anywhere.
 function csp(scriptSrc: string) {
   return [
-  "default-src 'self'",
-  `script-src ${scriptSrc}`,
-  "worker-src 'self' blob:",
-  "connect-src 'self' blob: data:",
-  "img-src 'self' blob: data:",
-  "media-src 'self' blob:",
-  "style-src 'self' 'unsafe-inline'",
-  "font-src 'self' data:",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join("; ");
+    "default-src 'self'",
+    `script-src ${scriptSrc}`,
+    "worker-src 'self' blob:",
+    "connect-src 'self' blob: data:",
+    "img-src 'self' blob: data:",
+    "media-src 'self' blob:",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
 }
 export const CSP = csp("'self' blob: 'wasm-unsafe-eval'");
 // Player page only: EmulatorJS 4.2.3 unpacks its 7z-compressed cores in a blob: Worker built with an

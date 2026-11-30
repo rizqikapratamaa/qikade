@@ -1,1 +1,55 @@
-# qikade
+# Qikade
+
+A private, self-hosted web arcade for retro console games. Games run in your browser with
+[EmulatorJS](https://emulatorjs.org) (WebAssembly libretro cores). The server only signs people in,
+serves your ROM/BIOS files to signed-in users, and stores each user's battery saves and save states,
+so a game continues on any device.
+
+- **Phase 1:** Game Boy Advance via mGBA, verified end to end. Game Boy, Game Boy Color, NES, SNES and
+  Genesis use the same code path and are enabled by config.
+- **Mapped but off:** Nintendo DS, Nintendo 64, PlayStation (`ENABLED_SYSTEMS`).
+- **Invite-only:** accounts are created on the server with a CLI. There is no signup page.
+- **No ROMs, BIOS files or cover art are included.** You provide your own dumps.
+
+## How saves work
+
+- **In-game saves (SRAM)** are loaded into the emulator before the game boots and checked every 10
+  seconds. Changes are uploaded with `If-Match`. When two devices disagree, you choose which save to
+  keep (or download both); nothing is overwritten silently. While offline, the latest save waits in
+  IndexedDB and is uploaded when you reconnect.
+- **Save states:** slots 1-9 plus an `auto` slot written every 60 s ("Resume last session").
+- **On the server:** saves live in `data/saves/<user>/<rom sha1>/` and are written atomically. The last
+  5 SRAM versions are kept as backups.
+
+## Layout
+
+```
+backend/src     Fastify server (TypeScript): auth, library, saves, CLI
+backend/test    node:test suite (npm test)
+frontend        static pages, CSS and ES modules; vendor/emulatorjs is fetched at build time
+deploy          docker compose (app + Caddy), Caddyfile, backup.sh
+scripts         fetch-emulatorjs.sh (pinned + hash-checked), testrom/ (homebrew SRAM test cartridge)
+docs            DEPLOY.md, TESTING.md, DECISIONS.md
+```
+
+## Quick start (development)
+
+Needs Node 22 or newer.
+
+```bash
+npm install
+npm run fetch:emulatorjs
+export DATA_DIR=./data ORIGIN=http://localhost:3000 COOKIE_SECURE=false
+npm run cli -- user:create me --admin
+mkdir -p data/roms/gba && cp /path/to/your/game.gba data/roms/gba/
+npm run dev        # http://localhost:3000
+npm test
+```
+
+- Deploying to a VPS: [docs/DEPLOY.md](docs/DEPLOY.md)
+- Testing, including the manual checklist: [docs/TESTING.md](docs/TESTING.md)
+- Why things are the way they are: [docs/DECISIONS.md](docs/DECISIONS.md)
+
+## License notes
+
+EmulatorJS and its cores are GPL-3.0 and are downloaded at build time, not stored in this repository.
