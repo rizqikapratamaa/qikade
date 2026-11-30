@@ -175,3 +175,65 @@ DATA_DIR=./data ORIGIN=http://localhost:3000 COOKIE_SECURE=false npm run dev
 With Docker: `cd deploy && docker compose -f docker-compose.dev.yml up`, then open
 `http://localhost:3000`. Create a user with
 `docker compose -f docker-compose.dev.yml exec app npx tsx backend/src/cli.ts user:create me --admin`.
+
+## Production: behind the existing shared Caddy (`personal-server`)
+
+`qikade.itsqika.com` runs on the same VPS as other sites, which already has **one shared Caddy**
+(`~/infra/proxy`, ports 80/443, Docker network `web`). So the bundled `deploy/docker-compose.yml`
+(with its own Caddy) is **not** used there. The setup, following `~/infra/README.md`:
+
+- Source: `~/code/personal/qikade`, copied from the dev machine (there is no Git remote):
+
+  ```bash
+  git archive --format=tar HEAD | ssh personal-server 'mkdir -p ~/code/personal/qikade && tar -x -C ~/code/personal/qikade'
+  ```
+
+- Stack: `~/infra/stacks/qikade/` with `docker-compose.yml` (app only: container `qikade-app`, on
+  the external `web` network, built from the source directory, read-only root FS, `cap_drop: ALL`),
+  `.env` (mode 600) and `data/` (ROMs, BIOS, saves, SQLite). The container runs as **`user: "1001:1001"`**,
+  the host account that owns `data/`, because there is no passwordless sudo to `chown` it to 1000.
+- Caddy: one block in `~/infra/proxy/Caddyfile`, using the existing **Cloudflare Origin wildcard
+  cert** (`*.itsqika.com`). The DNS record is Cloudflare-proxied. The block passes
+  `X-Forwarded-For {header.CF-Connecting-IP}`, so the app's one-hop proxy trust sees the real client
+  IP (the same pattern as the other Cloudflare-proxied site on that server):
+
+  ```
+  qikade.itsqika.com {
+  	tls /etc/caddy/certs/itsqika.com.pem /etc/caddy/certs/itsqika.com.key
+  	encode zstd gzip
+  	reverse_proxy qikade-app:3000 {
+  		header_up X-Forwarded-For {header.CF-Connecting-IP}
+  	}
+  }
+  ```
+
+  Apply edits with a backup (`cp -p Caddyfile Caddyfile.bak.$(date +%s)`), then
+  `docker exec caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`, then
+  `docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`.
+
+Update and redeploy:
+
+```bash
+git archive --format=tar HEAD | ssh personal-server 'tar -x -C ~/code/personal/qikade'
+```
+
+```bash
+ssh personal-server 'cd ~/infra/stacks/qikade && docker compose up -d --build'
+```
+
+First admin user (run it yourself; it prompts for the password):
+
+```bash
+ssh -t personal-server 'cd ~/infra/stacks/qikade && docker compose exec app node dist/cli.js user:create qika --admin'
+```
+
+ROMs:
+
+```bash
+scp "Pokemon - Emerald Version.gba" personal-server:~/infra/stacks/qikade/data/roms/gba/
+```
+
+Caveat: a client that reaches the origin IP directly, bypassing Cloudflare, can set its own
+`CF-Connecting-IP` and so spread its login attempts across fake IPs. The per-username backoff
+(ADR-0005) still applies. Restricting origin ports 80/443 to Cloudflare's IP ranges would close
+this; that is a server-wide firewall decision.

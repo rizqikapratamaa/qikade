@@ -78,3 +78,12 @@ login and a ROM Range request. This was done on 2026-11-30.
 
 - 2026-11-30: created.
 - 2026-11-30 (frontend revamp): the `ENABLED_SYSTEMS` default in `.env.example` and the dev compose now includes `nds`. Playwright is a devDependency only; `npm prune --omit=dev` removes it, and `.dockerignore` excludes `e2e/`, `frontend/test/`, `.e2e-data/` and the Playwright config.
+- 2026-11-30: **production (`qikade.itsqika.com` on `personal-server`) runs behind the server's
+  existing shared Caddy**, not the bundled one: an app-only stack in `~/infra/stacks/qikade`
+  (container `qikade-app` on the external `web` network, `user: "1001:1001"` to own the bind-mounted
+  `data/` without sudo), plus one Caddy block using the Cloudflare Origin wildcard cert. The DNS is
+  **Cloudflare-proxied** (unlike the DNS-only recommendation above, which still applies to fresh
+  servers). The real client IP comes from `CF-Connecting-IP`, rewritten into `X-Forwarded-For`
+  by Caddy. Bypass caveat and exact commands: `docs/DEPLOY.md` ("Production: behind the existing
+  shared Caddy"). Host backups (`backup.sh`) need `sqlite3` and `rclone` installed, which needs sudo;
+  not set up yet.
