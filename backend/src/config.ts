@@ -68,7 +68,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     throw new Error("COOKIE_SECURE=false is only allowed for local development (ORIGIN=http://localhost...)");
   }
 
-  const enabledSystems = (overrides.enabledSystems ?? (env.ENABLED_SYSTEMS ?? "gba,gb,gbc,nes,snes,genesis").split(","))
+  const enabledSystems = (overrides.enabledSystems ?? (env.ENABLED_SYSTEMS ?? "gba,gb,gbc,nes,snes,genesis,nds").split(","))
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
   for (const s of enabledSystems) {

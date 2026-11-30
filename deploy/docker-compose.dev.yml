@@ -12,7 +12,7 @@ services:
       ORIGIN: http://localhost:3000
       COOKIE_SECURE: "false"
       TRUST_PROXY: "false"
-      ENABLED_SYSTEMS: gba,gb,gbc,nes,snes,genesis
+      ENABLED_SYSTEMS: gba,gb,gbc,nes,snes,genesis,nds
       AUTOSAVE_STATE_SECONDS: "60"
       LOG_LEVEL: debug
     volumes:
