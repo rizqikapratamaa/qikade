@@ -199,6 +199,7 @@ export function registerSaveRoutes(app: FastifyInstance, store: SaveStore, libra
     if (!row) return reply.code(404).send({ error: "no_save" });
     const tag = etagOf(row.sha256);
     reply.header("ETag", tag).header("X-Updated-At", String(row.updated_at)).header("Cache-Control", "no-store");
+    if (row.device_label) reply.header("X-Device-Label", row.device_label);
     if (request.headers["if-none-match"] === tag) return reply.code(304).send();
     let data: Buffer;
     try {

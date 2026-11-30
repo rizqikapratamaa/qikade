@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "qikade-dev",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["tsx", "watch", "backend/src/server.ts"],
+      "env": { "DATA_DIR": "./data", "ORIGIN": "http://localhost:3000", "COOKIE_SECURE": "false", "LOG_LEVEL": "info" },
+      "port": 3000
+    }
+  ]
+}

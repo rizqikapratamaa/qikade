@@ -1,0 +1,59 @@
+html, body.player-page { height: 100%; overflow: hidden; overscroll-behavior: none; }
+#game { position: fixed; inset: 0; width: 100vw; height: 100dvh; }
+
+.boot-overlay {
+  position: fixed; inset: 0; z-index: 30; display: flex; gap: 12px; align-items: center; justify-content: center;
+  background: var(--bg); color: var(--muted); padding: 24px; text-align: center;
+}
+.boot-overlay.error { color: var(--danger); }
+.boot-overlay.error .spinner { display: none; }
+.spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* thin HUD in the top-right (EmulatorJS shows its own toasts top-left): sync chip + menu button. */
+.hud {
+  position: fixed; z-index: 20; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right));
+  display: flex; flex-direction: row-reverse; align-items: center; gap: 6px; opacity: 0.72; transition: opacity 0.15s;
+}
+.hud:hover, .hud:focus-within { opacity: 1; }
+.hud-btn {
+  width: 30px; height: 30px; display: grid; place-items: center; padding: 0; cursor: pointer;
+  border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(18, 21, 29, 0.75); color: var(--text);
+}
+.hud-btn svg { width: 18px; height: 18px; }
+.sync-chip {
+  font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px; white-space: nowrap;
+  background: rgba(18, 21, 29, 0.75); border: 1px solid rgba(255, 255, 255, 0.08); color: var(--muted);
+}
+.sync-chip[data-state="synced"] { color: var(--ok); }
+.sync-chip[data-state="saving"] { color: var(--text); }
+.sync-chip[data-state="offline"] { color: var(--warn); }
+.sync-chip[data-state="conflict"], .sync-chip[data-state="error"] { color: #1a0b0b; background: var(--danger); border-color: var(--danger); opacity: 1; }
+
+.menu {
+  position: fixed; z-index: 25; top: calc(max(8px, env(safe-area-inset-top)) + 38px); right: max(8px, env(safe-area-inset-right));
+  width: min(300px, calc(100vw - 16px)); max-height: calc(100dvh - 60px); overflow: auto;
+  background: rgba(18, 21, 29, 0.97); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 8px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5); display: grid; gap: 2px;
+}
+.menu-title { font-weight: 700; padding: 6px 10px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; width: 100%; }
+.menu-item {
+  appearance: none; display: block; width: 100%; text-align: left; padding: 9px 10px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; text-decoration: none;
+}
+.menu-item:hover:not(:disabled) { background: var(--card-hover); }
+.menu-item:disabled { color: #5c6479; cursor: default; }
+.menu-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 10px; font-size: 14px; color: var(--muted); }
+.menu-row select { padding: 4px 8px; }
+.menu-note { margin: 0; padding: 0 10px 6px; font-size: 12px; color: var(--muted); }
+
+.dialog {
+  width: min(460px, calc(100vw - 32px)); background: var(--card); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px;
+}
+.dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
+.dialog h2 { margin: 0 0 8px; font-size: 18px; color: var(--danger); }
+.conflict-list { padding-left: 18px; margin: 10px 0 16px; display: grid; gap: 4px; font-size: 14px; }
+.dialog-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 480px) { .dialog-actions .btn { flex: 1 1 100%; } }

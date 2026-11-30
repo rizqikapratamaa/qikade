@@ -14,10 +14,11 @@ import { sweepTmpFiles } from "./fsutil.js";
 // Self-hosted EmulatorJS needs: blob: scripts (core JS is loaded from a Blob URL),
 // 'wasm-unsafe-eval' (WebAssembly compile), blob: workers (7z/zip decompression, threaded cores),
 // blob:/data: fetches, and inline style attributes (EmulatorJS builds its UI with element.style
-// and SVG markup). No 'unsafe-eval', no 'unsafe-inline' scripts, no third-party origins.
-export const CSP = [
+// and SVG markup). No 'unsafe-inline' scripts and no third-party origins anywhere.
+function csp(scriptSrc: string) {
+  return [
   "default-src 'self'",
-  "script-src 'self' blob: 'wasm-unsafe-eval'",
+  `script-src ${scriptSrc}`,
   "worker-src 'self' blob:",
   "connect-src 'self' blob: data:",
   "img-src 'self' blob: data:",
@@ -29,6 +30,12 @@ export const CSP = [
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join("; ");
+}
+export const CSP = csp("'self' blob: 'wasm-unsafe-eval'");
+// Player page only: EmulatorJS 4.2.3 unpacks its 7z-compressed cores in a blob: Worker built with an
+// old Emscripten whose cwrap() uses eval(). Blob workers inherit the page CSP, so 'unsafe-eval' is
+// required here (see docs/DECISIONS.md). Every other page keeps the strict policy above.
+export const PLAYER_CSP = csp("'self' blob: 'wasm-unsafe-eval' 'unsafe-eval'");
 
 export interface App {
   app: FastifyInstance;
@@ -63,7 +70,7 @@ export async function buildApp(config: Config, opts: { logger?: boolean } = {}):
   app.addHook("onSend", async (request, reply) => {
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("Referrer-Policy", "no-referrer");
-    reply.header("Content-Security-Policy", CSP);
+    if (!reply.hasHeader("Content-Security-Policy")) reply.header("Content-Security-Policy", CSP);
     reply.header("Cross-Origin-Resource-Policy", "same-origin");
     reply.header("X-Frame-Options", "DENY");
     if (config.cookieSecure) reply.header("Strict-Transport-Security", "max-age=31536000");
@@ -92,6 +99,7 @@ export async function buildApp(config: Config, opts: { logger?: boolean } = {}):
     // Cross-origin isolation so threaded cores (Phase 2) get SharedArrayBuffer; all subresources are same-origin.
     reply.header("Cross-Origin-Opener-Policy", "same-origin");
     reply.header("Cross-Origin-Embedder-Policy", "require-corp");
+    reply.header("Content-Security-Policy", PLAYER_CSP);
     return page(reply, "play.html");
   });
 

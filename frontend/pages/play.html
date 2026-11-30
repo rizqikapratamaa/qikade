@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0b0d12">
+  <title>Qikade</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/player.css">
+</head>
+<body class="player-page">
+  <div id="game"></div>
+
+  <div id="boot-overlay" class="boot-overlay"><span class="spinner" aria-hidden="true"></span><span id="boot-text">Loading…</span></div>
+
+  <div class="hud">
+    <button id="menu-button" class="hud-btn" aria-haspopup="true" aria-expanded="false" aria-controls="menu" title="Qikade menu">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <div id="sync-chip" class="sync-chip" data-state="idle" role="status" aria-live="polite">…</div>
+  </div>
+
+  <nav id="menu" class="menu" hidden>
+    <div id="game-title" class="menu-title"></div>
+    <a class="menu-item" href="/">← Back to library</a>
+    <hr>
+    <label class="menu-row">Cloud slot
+      <select id="slot">
+        <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+        <option>6</option><option>7</option><option>8</option><option>9</option>
+      </select>
+    </label>
+    <button id="save-state" class="menu-item">Save state to cloud (slot 1)</button>
+    <button id="load-state" class="menu-item">Load state from cloud (slot 1)</button>
+    <p id="slot-info" class="menu-note"></p>
+    <button id="resume" class="menu-item">Resume last session</button>
+    <hr>
+    <button id="sync-now" class="menu-item">Sync in-game save now</button>
+    <p class="menu-note">In-game saves sync automatically every few seconds.</p>
+  </nav>
+
+  <dialog id="conflict" class="dialog">
+    <h2>Save conflict</h2>
+    <p><strong>Cloud save is newer / differs.</strong> Keep cloud, keep this device's, or download both.</p>
+    <p id="conflict-note" class="muted small"></p>
+    <ul class="conflict-list">
+      <li id="conflict-local"></li>
+      <li id="conflict-cloud"></li>
+    </ul>
+    <div class="dialog-actions">
+      <button class="btn" data-choice="both">Download both</button>
+      <button class="btn" data-choice="device">Keep this device's</button>
+      <button class="btn btn-primary" data-choice="cloud">Keep cloud</button>
+    </div>
+    <p class="muted small">The version you replace on the server is kept as a backup there.</p>
+  </dialog>
+
+  <script type="module" src="/js/player.js"></script>
+</body>
+</html>
