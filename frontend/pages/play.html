@@ -1,32 +1,71 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-  <meta name="theme-color" content="#0b0d12">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Qikade">
+  <meta name="format-detection" content="telephone=no">
   <title>Qikade</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
   <link rel="stylesheet" href="/css/player.css">
 </head>
 <body class="player-page">
-  <div id="game"></div>
+  <div id="stage" class="stage">
+    <div id="game"></div>
+    <div id="ds-touch" class="ds-touch" hidden aria-label="Touch screen" role="application"></div>
+    <div id="controls" class="controls" hidden aria-hidden="true"></div>
 
-  <div id="boot-overlay" class="boot-overlay"><span class="spinner" aria-hidden="true"></span><span id="boot-text">Loading…</span></div>
+    <div id="hud" class="hud" role="toolbar" aria-label="Game controls">
+      <button id="exit" class="hud-btn" title="Back to the shelf" aria-label="Back to the shelf">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M7.2 6.3a7.5 7.5 0 1 0 9.6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      </button>
+      <div id="sync-chip" class="sync-chip" data-state="idle" role="status" aria-live="polite"><span class="sync-led" aria-hidden="true"></span><span class="sync-text">…</span></div>
+      <button id="hud-save" class="hud-btn" title="Save state to cloud" aria-label="Save state to cloud">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 4v5h7V4M8 20v-6h8v6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      </button>
+      <button id="hud-load" class="hud-btn" title="Load state from cloud" aria-label="Load state from cloud">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4 4v4.5h4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="hud-mute" class="hud-btn" title="Mute" aria-label="Mute" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="mute-waves" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="mute-x" d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <button id="hud-scale" class="hud-btn hud-text" title="Scaling" aria-label="Scaling: fit">Fit</button>
+      <button id="hud-layout" class="hud-btn hud-text" title="DS screen layout" aria-label="DS screen layout" hidden>Stack</button>
+      <button id="hud-swap" class="hud-btn" title="Swap DS screens" aria-label="Swap DS screens" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v14M7 18l-3-3M7 18l3-3M17 20V6M17 6l-3 3M17 6l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="hud-fullscreen" class="hud-btn" title="Fullscreen (F)" aria-label="Enter fullscreen" aria-keyshortcuts="F">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fs-enter" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path class="fs-exit" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="menu-button" class="hud-btn" aria-haspopup="true" aria-expanded="false" aria-controls="menu" title="More" aria-label="More">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>
+      </button>
+    </div>
+    <button id="hud-handle" class="hud-handle" aria-label="Show game controls" aria-controls="hud" aria-expanded="true"><span></span></button>
 
-  <div class="hud">
-    <button id="menu-button" class="hud-btn" aria-haspopup="true" aria-expanded="false" aria-controls="menu" title="Qikade menu">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-    </button>
-    <div id="sync-chip" class="sync-chip" data-state="idle" role="status" aria-live="polite">…</div>
+    <div id="boot-overlay" class="boot-overlay">
+      <div class="boot-card">
+        <span class="boot-led" aria-hidden="true"></span>
+        <p id="boot-title" class="boot-title"></p>
+        <p id="boot-text" class="boot-text">Loading…</p>
+      </div>
+    </div>
+    <div id="ios-hint" class="ios-hint" hidden>
+      <p><strong>Want the real fullscreen?</strong> Tap <span class="share-glyph" aria-label="Share">⬆︎</span> Share, then <strong>Add to Home Screen</strong>, and start Qikade from there.</p>
+      <button id="ios-hint-close" class="btn btn-ghost" type="button">Got it</button>
+    </div>
   </div>
 
-  <nav id="menu" class="menu" hidden>
+  <nav id="menu" class="menu" hidden aria-label="Game menu">
     <div id="game-title" class="menu-title"></div>
-    <a class="menu-item" href="/">← Back to library</a>
-    <hr>
     <label class="menu-row">Cloud slot
       <select id="slot">
         <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
@@ -39,13 +78,15 @@
     <button id="resume" class="menu-item">Resume last session</button>
     <hr>
     <button id="sync-now" class="menu-item">Sync in-game save now</button>
+    <button id="open-settings" class="menu-item">Settings…</button>
+    <button id="exit-menu" class="menu-item">Back to the shelf</button>
     <p class="menu-note">In-game saves sync automatically every few seconds.</p>
   </nav>
 
-  <dialog id="conflict" class="dialog">
+  <dialog id="conflict" class="dialog conflict">
     <h2>Save conflict</h2>
     <p><strong>Cloud save is newer / differs.</strong> Keep cloud, keep this device's, or download both.</p>
-    <p id="conflict-note" class="muted small"></p>
+    <p id="conflict-note" class="muted"></p>
     <ul class="conflict-list">
       <li id="conflict-local"></li>
       <li id="conflict-cloud"></li>
@@ -55,7 +96,7 @@
       <button class="btn" data-choice="device">Keep this device's</button>
       <button class="btn btn-primary" data-choice="cloud">Keep cloud</button>
     </div>
-    <p class="muted small">The version you replace on the server is kept as a backup there.</p>
+    <p class="muted small-print">The version you replace on the server is kept as a backup there.</p>
   </dialog>
 
   <script type="module" src="/js/player.js"></script>

@@ -1,59 +1,563 @@
-html, body.player-page { height: 100%; overflow: hidden; overscroll-behavior: none; }
-#game { position: fixed; inset: 0; width: 100vw; height: 100dvh; }
+/* Player. Performance budget (ADR-0020): while a game runs nothing here animates continuously,
+ * there is no backdrop-filter, and the only transitions are one-shot opacity changes. The stage
+ * is always a fixed, full dynamic-viewport box (pseudo-fullscreen); native fullscreen is optional. */
 
-.boot-overlay {
-  position: fixed; inset: 0; z-index: 30; display: flex; gap: 12px; align-items: center; justify-content: center;
-  background: var(--bg); color: var(--muted); padding: 24px; text-align: center;
+html,
+body.player-page {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #000;
 }
-.boot-overlay.error { color: var(--danger); }
-.boot-overlay.error .spinner { display: none; }
-.spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
+.player-page {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none; /* no pull-to-refresh, pinch or double-tap zoom on the player */
+}
 
-/* thin HUD in the top-right (EmulatorJS shows its own toasts top-left): sync chip + menu button. */
+.stage {
+  position: fixed;
+  inset: 0;
+  width: 100dvw;
+  height: 100dvh;
+  overflow: hidden;
+  background: #000;
+  view-transition-name: game-stage;
+  /* safe-area insets exposed for layout.js (read via getComputedStyle) */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+.stage.is-idle,
+.stage.is-idle #game,
+.stage.is-idle #game canvas {
+  cursor: none;
+}
+
+#game {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 0;
+}
+#game canvas {
+  image-rendering: pixelated;
+}
+/* Before the game runs, let the title card behind the game box show through. */
+.stage:not(.is-running) #game.ejs_parent {
+  background: transparent;
+}
+.stage[data-scaling="fit"] #game canvas {
+  image-rendering: auto;
+}
+
+/* EmulatorJS UI tuning: our own virtual gamepad replaces theirs; their start button gets our brand. */
+.ejs_virtualGamepad_parent {
+  display: none !important;
+}
+#game .ejs_start_button {
+  background: var(--c-accent) !important;
+  color: var(--c-accent-ink) !important;
+  font-family: var(--font-display) !important;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  border-radius: var(--r-pill) !important;
+}
+
+/* DS touch layer: sits over the bottom screen, outside EmulatorJS' DOM. */
+.ds-touch {
+  position: absolute;
+  z-index: 5;
+  touch-action: none;
+  cursor: crosshair;
+}
+.stage.is-idle .ds-touch {
+  cursor: crosshair;
+}
+
+/* ---------- virtual controls ---------- */
+.controls {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-controls);
+  pointer-events: none;
+  --ctl-scale: 1;
+  --ctl-opacity: 0.85;
+  --ctl-fg: #f3ecdf;
+  --ctl-bg: rgba(243, 236, 223, 0.12);
+  --ctl-line: rgba(243, 236, 223, 0.35);
+  --ctl-on: var(--c-accent);
+}
+.ctl-zone {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(14px * var(--ctl-scale)) 8px calc(18px * var(--ctl-scale));
+  opacity: var(--ctl-opacity);
+  pointer-events: auto;
+  touch-action: none;
+}
+.controls[data-mode="sides"] .ctl-zone,
+.controls[data-mode="overlay"] .ctl-zone {
+  padding-top: calc(58px + 8px); /* keep the HUD corner clear */
+}
+.ctl-shoulder,
+.ctl-meta {
+  display: flex;
+  justify-content: center;
+  min-height: calc(40px * var(--ctl-scale));
+}
+.ctl-main {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  width: 100%;
+}
+.ctl-btn {
+  appearance: none;
+  border: 1.5px solid var(--ctl-line);
+  background: var(--ctl-bg);
+  color: var(--ctl-fg);
+  font: 700 calc(16px * var(--ctl-scale)) / 1 var(--font-display);
+  letter-spacing: 0.04em;
+  padding: 0;
+  touch-action: none;
+}
+.ctl-btn.is-pressed {
+  background: var(--ctl-on);
+  border-color: var(--ctl-on);
+  color: var(--c-accent-ink);
+  transform: scale(0.94);
+}
+.ctl-sh {
+  width: calc(92px * var(--ctl-scale));
+  height: calc(38px * var(--ctl-scale));
+  border-radius: 12px 12px 8px 8px;
+}
+.ctl-pill {
+  min-width: calc(76px * var(--ctl-scale));
+  height: calc(30px * var(--ctl-scale));
+  border-radius: var(--r-pill);
+  font-size: calc(12px * var(--ctl-scale));
+  text-transform: uppercase;
+}
+/* D-pad: one element, direction from the touch position (see controls.js). */
+.ctl-dpad {
+  position: relative;
+  width: calc(132px * var(--ctl-scale));
+  height: calc(132px * var(--ctl-scale));
+  touch-action: none;
+}
+.ctl-dpad span {
+  position: absolute;
+  background: var(--ctl-bg);
+  border: 1.5px solid var(--ctl-line);
+}
+.ctl-dpad-up,
+.ctl-dpad-down {
+  left: 33.3%;
+  width: 33.4%;
+  height: 36%;
+}
+.ctl-dpad-up {
+  top: 0;
+  border-radius: 8px 8px 0 0;
+}
+.ctl-dpad-down {
+  bottom: 0;
+  border-radius: 0 0 8px 8px;
+}
+.ctl-dpad-left,
+.ctl-dpad-right {
+  top: 33.3%;
+  height: 33.4%;
+  width: 36%;
+}
+.ctl-dpad-left {
+  left: 0;
+  border-radius: 8px 0 0 8px;
+}
+.ctl-dpad-right {
+  right: 0;
+  border-radius: 0 8px 8px 0;
+}
+.ctl-dpad[data-dirs~="4"] .ctl-dpad-up,
+.ctl-dpad[data-dirs~="5"] .ctl-dpad-down,
+.ctl-dpad[data-dirs~="6"] .ctl-dpad-left,
+.ctl-dpad[data-dirs~="7"] .ctl-dpad-right {
+  background: var(--ctl-on);
+  border-color: var(--ctl-on);
+}
+/* Face buttons: diamond for four, diagonal pair for two, a row for three. */
+.ctl-face {
+  position: relative;
+  width: calc(140px * var(--ctl-scale));
+  height: calc(140px * var(--ctl-scale));
+}
+.ctl-face-btn {
+  position: absolute;
+  width: calc(54px * var(--ctl-scale));
+  height: calc(54px * var(--ctl-scale));
+  border-radius: 50%;
+}
+.ctl-face-4 .ctl-x {
+  left: 50%;
+  top: 0;
+  translate: -50% 0;
+}
+.ctl-face-4 .ctl-b {
+  left: 50%;
+  bottom: 0;
+  translate: -50% 0;
+}
+.ctl-face-4 .ctl-y {
+  left: 0;
+  top: 50%;
+  translate: 0 -50%;
+}
+.ctl-face-4 .ctl-a {
+  right: 0;
+  top: 50%;
+  translate: 0 -50%;
+}
+.ctl-face-2 .ctl-a {
+  right: 0;
+  top: 18%;
+}
+.ctl-face-2 .ctl-b {
+  left: 0;
+  bottom: 18%;
+}
+.ctl-face-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: calc(180px * var(--ctl-scale));
+  height: calc(70px * var(--ctl-scale));
+}
+.ctl-face-row .ctl-face-btn {
+  position: static;
+}
+
+/* ---------- HUD ---------- */
 .hud {
-  position: fixed; z-index: 20; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right));
-  display: flex; flex-direction: row-reverse; align-items: center; gap: 6px; opacity: 0.72; transition: opacity 0.15s;
+  position: absolute;
+  z-index: var(--z-hud);
+  top: calc(var(--safe-top) + 8px);
+  right: calc(var(--safe-right) + 8px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  max-width: calc(100% - 16px);
+  overflow-x: auto;
+  border-radius: var(--r-md);
+  background: rgba(18, 16, 22, 0.86);
+  border: 1px solid rgba(243, 236, 223, 0.12);
+  color: #f3ecdf;
+  transition: opacity var(--d-med) var(--ease-out);
 }
-.hud:hover, .hud:focus-within { opacity: 1; }
+.hud.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
 .hud-btn {
-  width: 30px; height: 30px; display: grid; place-items: center; padding: 0; cursor: pointer;
-  border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(18, 21, 29, 0.75); color: var(--text);
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 38px;
+  height: 38px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
 }
-.hud-btn svg { width: 18px; height: 18px; }
+.hud-btn svg {
+  width: 20px;
+  height: 20px;
+}
+.hud-btn:hover {
+  background: rgba(243, 236, 223, 0.1);
+}
+.hud-btn:active {
+  transform: scale(0.94);
+}
+.hud-btn[aria-pressed="true"] {
+  color: var(--c-accent);
+}
+.hud-text {
+  font: 700 var(--fs-xs) / 1 var(--font-display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+#hud-mute .mute-x,
+#hud-mute[aria-pressed="true"] .mute-waves {
+  display: none;
+}
+#hud-mute[aria-pressed="true"] .mute-x {
+  display: inline;
+}
+#hud-fullscreen .fs-exit,
+.is-fullscreen #hud-fullscreen .fs-enter {
+  display: none;
+}
+.is-fullscreen #hud-fullscreen .fs-exit {
+  display: inline;
+}
+.hud-handle {
+  position: absolute;
+  z-index: calc(var(--z-hud) - 1);
+  top: var(--safe-top);
+  right: calc(var(--safe-right) + 12px);
+  width: 64px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+}
+.hud-handle span {
+  width: 36px;
+  height: 5px;
+  border-radius: var(--r-pill);
+  background: rgba(243, 236, 223, 0.45);
+}
+@media (orientation: portrait) {
+  /* EmulatorJS' own menu toggle lives in the game box's top-right corner in portrait. */
+  .hud-handle {
+    right: auto;
+    left: 50%;
+    margin-left: -32px;
+  }
+}
+.hud.is-hidden ~ .hud-handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* LED sync chip (memory-card light) */
 .sync-chip {
-  font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px; white-space: nowrap;
-  background: rgba(18, 21, 29, 0.75); border: 1px solid rgba(255, 255, 255, 0.08); color: var(--muted);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px;
+  margin: 0 2px;
+  border-radius: var(--r-pill);
+  background: rgba(243, 236, 223, 0.08);
+  font: 600 var(--fs-xs) / 1 var(--font-text);
+  white-space: nowrap;
 }
-.sync-chip[data-state="synced"] { color: var(--ok); }
-.sync-chip[data-state="saving"] { color: var(--text); }
-.sync-chip[data-state="offline"] { color: var(--warn); }
-.sync-chip[data-state="conflict"], .sync-chip[data-state="error"] { color: #1a0b0b; background: var(--danger); border-color: var(--danger); opacity: 1; }
+.sync-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6b645c;
+}
+.sync-chip[data-state="synced"] .sync-led {
+  background: var(--c-ok);
+  box-shadow: 0 0 6px var(--c-ok);
+}
+.sync-chip[data-state="saving"] .sync-led {
+  background: var(--c-ok);
+  animation: led-pulse 0.6s ease-in-out infinite alternate; /* only while a save is in flight */
+}
+.sync-chip[data-state="offline"] .sync-led {
+  background: var(--c-warn);
+  box-shadow: 0 0 6px var(--c-warn);
+}
+.sync-chip[data-state="conflict"] .sync-led,
+.sync-chip[data-state="error"] .sync-led {
+  background: var(--c-danger);
+  box-shadow: 0 0 6px var(--c-danger);
+}
+.sync-chip[data-state="conflict"],
+.sync-chip[data-state="error"] {
+  color: #ffd7db;
+}
+@keyframes led-pulse {
+  to {
+    opacity: 0.25;
+  }
+}
+/* A problem keeps the HUD visible. */
+.hud:has(.sync-chip[data-state="conflict"]),
+.hud:has(.sync-chip[data-state="error"]) {
+  opacity: 1;
+  pointer-events: auto;
+}
 
+/* ---------- menu ---------- */
 .menu {
-  position: fixed; z-index: 25; top: calc(max(8px, env(safe-area-inset-top)) + 38px); right: max(8px, env(safe-area-inset-right));
-  width: min(300px, calc(100vw - 16px)); max-height: calc(100dvh - 60px); overflow: auto;
-  background: rgba(18, 21, 29, 0.97); border: 1px solid var(--line); border-radius: var(--radius);
-  padding: 8px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5); display: grid; gap: 2px;
+  position: fixed;
+  z-index: var(--z-menu);
+  top: calc(env(safe-area-inset-top, 0px) + 60px);
+  right: calc(env(safe-area-inset-right, 0px) + 8px);
+  width: min(300px, calc(100vw - 16px));
+  max-height: calc(100dvh - 80px);
+  overflow: auto;
+  background: var(--c-surface);
+  color: var(--c-text);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-lg);
+  padding: var(--s-2);
+  box-shadow: var(--sh-3);
+  display: grid;
+  gap: 2px;
+  animation: pop-in var(--d-fast) var(--ease-out);
+  user-select: none;
 }
-.menu-title { font-weight: 700; padding: 6px 10px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; width: 100%; }
+.menu-title {
+  font: 700 var(--fs-md) / 1.2 var(--font-display);
+  padding: var(--s-2) var(--s-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu hr {
+  border: 0;
+  border-top: 1px solid var(--c-line);
+  margin: var(--s-1) 0;
+  width: 100%;
+}
 .menu-item {
-  appearance: none; display: block; width: 100%; text-align: left; padding: 9px 10px; border: 0; border-radius: 8px;
-  background: transparent; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; text-decoration: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-height: var(--tap);
+  text-align: left;
+  padding: var(--s-2) var(--s-3);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
 }
-.menu-item:hover:not(:disabled) { background: var(--card-hover); }
-.menu-item:disabled { color: #5c6479; cursor: default; }
-.menu-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 10px; font-size: 14px; color: var(--muted); }
-.menu-row select { padding: 4px 8px; }
-.menu-note { margin: 0; padding: 0 10px 6px; font-size: 12px; color: var(--muted); }
+.menu-item:hover:not(:disabled) {
+  background: var(--c-surface-2);
+}
+.menu-item:disabled {
+  color: var(--c-muted);
+  cursor: default;
+}
+.menu-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-1) var(--s-3);
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+}
+.menu-note {
+  margin: 0;
+  padding: 0 var(--s-3) var(--s-2);
+  font-size: var(--fs-xs);
+  color: var(--c-muted);
+}
 
-.dialog {
-  width: min(460px, calc(100vw - 32px)); background: var(--card); color: var(--text);
-  border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px;
+/* ---------- boot overlay (before the game runs) ---------- */
+.boot-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--s-6);
+  padding: var(--s-6);
+  background: radial-gradient(800px 400px at 50% 40%, var(--c-accent-soft), transparent 60%), var(--c-bg);
+  color: var(--c-text-2);
+  text-align: center;
 }
-.dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
-.dialog h2 { margin: 0 0 8px; font-size: 18px; color: var(--danger); }
-.conflict-list { padding-left: 18px; margin: 10px 0 16px; display: grid; gap: 4px; font-size: 14px; }
-.dialog-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-@media (max-width: 480px) { .dialog-actions .btn { flex: 1 1 100%; } }
+.boot-card {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-2);
+}
+.boot-title {
+  margin: 0;
+  color: var(--c-text);
+  font: 700 var(--fs-xl) / 1.2 var(--font-display);
+  letter-spacing: 0.04em;
+}
+.boot-text {
+  margin: 0;
+}
+.boot-led {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c-accent);
+  box-shadow: 0 0 10px var(--c-accent);
+  animation: led-pulse 0.8s ease-in-out infinite alternate; /* boot only; the overlay is removed on start */
+}
+.boot-overlay.is-ready {
+  z-index: 0;
+}
+.boot-overlay.is-ready .boot-led {
+  animation: none;
+}
+.boot-overlay.error {
+  color: var(--c-danger);
+}
+.boot-overlay.error .boot-led {
+  animation: none;
+  background: var(--c-danger);
+}
+.ios-hint {
+  position: absolute;
+  z-index: 16;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 96px);
+  transform: translateX(-50%);
+  width: min(340px, calc(100% - 32px));
+  text-align: center;
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-lg);
+  padding: var(--s-4);
+  color: var(--c-text);
+  font-size: var(--fs-sm);
+}
+.ios-hint p {
+  margin: 0 0 var(--s-2);
+}
+
+.conflict h2 {
+  color: var(--c-danger);
+}
+.conflict-list {
+  padding-left: 18px;
+  margin: 10px 0 0;
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-sm);
+}
+.small-print {
+  font-size: var(--fs-xs);
+  margin-bottom: 0;
+}
+@media (max-width: 480px) {
+  .conflict .dialog-actions .btn {
+    flex: 1 1 100%;
+  }
+}

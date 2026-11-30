@@ -1,23 +1,44 @@
 // Player page: fetch the user's cloud SRAM, decide what to boot with, start EmulatorJS with that
-// save already in its virtual filesystem, then keep the SRAM and save states synced.
+// save already in its virtual filesystem, then keep the SRAM and save states synced (ADR-0012,
+// ADR-0013, ADR-0014: unchanged by the revamp). Layout, fullscreen, HUD, touch controls and the DS
+// touch screen are delegated to layout.js, fullscreen.js, hud.js, controls.js and ds-touch.js.
 //
 // EmulatorJS 4.2.3 integration points used (all from its loader.js / emulator.js):
 //   EJS_player, EJS_core, EJS_gameUrl, EJS_pathtodata, EJS_biosUrl, EJS_gameName, EJS_Buttons,
-//   EJS_ready, EJS_onGameStart, EJS_onSaveState, EJS_onLoadState,
-//   emulator.on("saveDatabaseLoaded", FS)  -> fires after /data/saves is mounted, before the core boots
-//   gameManager.getSaveFilePath() / getSaveFile() / loadSaveFiles() / getState() / loadState() / restart()
+//   EJS_defaultOptions, EJS_startButtonName, EJS_ready, EJS_onGameStart, EJS_onSaveState,
+//   EJS_onLoadState, emulator.on("saveDatabaseLoaded" | "start-clicked"),
+//   gameManager.getSaveFilePath() / getSaveFile() / loadSaveFiles() / getState() / loadState() /
+//   restart() / simulateInput() / getVideoDimensions(), emulator.changeSettingOption(),
+//   emulator.pause() / play() / setVolume()
 
 import { getJson, request, el } from "./api.js";
 import { SramSync } from "./sync.js";
+import * as settings from "./settings.js";
+import * as fullscreen from "./fullscreen.js";
+import { keepAwake } from "./wakelock.js";
+import { computeStageLayout } from "./layout.js";
+import { systemUi } from "./systems.js";
+import { Controls } from "./controls.js";
+import { Hud } from "./hud.js";
+import { DsTouch, coreLayoutName, dsVideo, bottomScreenRect, CORE_DIMS } from "./ds-touch.js";
+import { powerOff, installViewTransitionGuards } from "./transitions.js";
+import { openSettings } from "./settings-panel.js";
+
+settings.applyDocumentPrefs();
+installViewTransitionGuards();
 
 const romId = decodeURIComponent(location.pathname.split("/").pop() || "");
+const stage = document.getElementById("stage");
+const game = document.getElementById("game");
 const chip = document.getElementById("sync-chip");
 const overlay = document.getElementById("boot-overlay");
 const overlayText = document.getElementById("boot-text");
 const menuBtn = document.getElementById("menu-button");
 const menu = document.getElementById("menu");
 const slotSelect = document.getElementById("slot");
+const dsOverlay = document.getElementById("ds-touch");
 const POLL_MS = 10_000;
+const isTouch = matchMedia("(pointer: coarse)").matches || (navigator.maxTouchPoints > 0 && !matchMedia("(pointer: fine)").matches);
 
 let rom;
 let emu = null; // window.EJS_emulator once ready
@@ -26,13 +47,16 @@ let started = false;
 let autoEtag = null;
 let injectedPath = null;
 let initialSram = null;
+let controls = null;
+let pausedForBackground = false;
+let isDs = false;
 
-// ---------- status chip ----------
+// ---------- status chip (LED) ----------
 
 function setChip(state, detail) {
   chip.dataset.state = state;
   const time = (ms) => new Date(ms || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  chip.textContent =
+  const text =
     {
       idle: "No cloud save yet",
       synced: `Synced ${time(detail)} ✓`,
@@ -41,7 +65,8 @@ function setChip(state, detail) {
       conflict: "Conflict",
       error: detail || "Sync error",
     }[state] || state;
-  chip.title = state === "synced" ? "In-game save is stored on the server" : chip.textContent;
+  chip.querySelector(".sync-text").textContent = text;
+  chip.title = state === "synced" ? "In-game save is stored on the server" : text;
 }
 
 function message(text) {
@@ -55,7 +80,7 @@ function deviceLabel() {
   return `${browser}${os ? " on " + os : ""}`;
 }
 
-// ---------- conflict dialog ----------
+// ---------- conflict dialog (behaviour unchanged, ADR-0013) ----------
 
 function download(bytes, name) {
   const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
@@ -97,7 +122,7 @@ function resolveConflict({ local, server, preBoot }) {
   });
 }
 
-// ---------- emulator save file plumbing ----------
+// ---------- emulator save file plumbing (ADR-0012) ----------
 
 function writeFsFile(FS, path, bytes) {
   let cur = "";
@@ -127,7 +152,6 @@ function savePathCandidates(FS) {
   } catch {
     /* storage disabled */
   }
-  // Any copy EmulatorJS' own IndexedDB already holds for this game, in whatever folder.
   const roots = ["/data/saves"];
   try {
     for (const d of FS.readdir("/data/saves")) {
@@ -142,9 +166,7 @@ function savePathCandidates(FS) {
 }
 
 function onSaveDatabaseLoaded(FS) {
-  // Overwrite whatever EmulatorJS' own IndexedDB copy holds for this game (it may be stale, or another
-  // user's on a shared browser) with the save we decided on. Removing it when we have none is safe: any
-  // unsynced bytes of ours live in Qikade's own IndexedDB store.
+  // Overwrite whatever EmulatorJS' own IndexedDB copy holds for this game with the save we decided on.
   const paths = savePathCandidates(FS);
   for (const p of paths) writeFsFile(FS, p, initialSram);
   injectedPath = paths[0];
@@ -169,7 +191,9 @@ async function applyCloud(bytes) {
 
 function onGameStart() {
   started = true;
-  overlay.hidden = true;
+  stage.classList.add("is-running");
+  overlay.remove(); // also stops the boot LED animation for good
+  document.getElementById("ios-hint")?.remove();
   const gm = emu.gameManager;
   const actual = gm.getSaveFilePath();
   if (actual) {
@@ -180,14 +204,20 @@ function onGameStart() {
     }
   }
   if (actual && actual !== injectedPath) {
-    // First run of this core in this browser: the save folder was unknown before boot.
-    // Put the save where the core actually looks, reload it into the core and reset the game.
     console.info("qikade: injecting save at", actual);
     writeFsFile(gm.FS, actual, initialSram);
     if (initialSram) {
       gm.loadSaveFiles();
       gm.restart();
     }
+  }
+  // Our touch layer and controls replace EmulatorJS' pointer lock and virtual gamepad.
+  try {
+    emu.changeSettingOption("lockMouse", "disabled");
+    emu.changeSettingOption("virtual-gamepad", "disabled");
+    if (isDs) applyDsLayout();
+  } catch {
+    /* settings menu not ready */
   }
   request(`/api/roms/${rom.id}/played`, { method: "POST" }).catch(() => {});
   setInterval(() => {
@@ -197,10 +227,14 @@ function onGameStart() {
     }
   }, POLL_MS);
   if (rom.autosaveStateSeconds > 0) setInterval(autosaveState, rom.autosaveStateSeconds * 1000);
+  keepAwake(true);
+  if (controls) controls.root.hidden = false;
+  relayout();
+  hud.show(true);
   updateMenu();
 }
 
-// ---------- save states ----------
+// ---------- save states (ADR-0014, unchanged) ----------
 
 async function listSaves() {
   try {
@@ -288,12 +322,153 @@ function emuSlot() {
   return String(emu?.getSettingValue?.("save-state-slot") || slotSelect.value || "1");
 }
 
-// ---------- menu ----------
+// ---------- layout ----------
+
+function safeInsets() {
+  const cs = getComputedStyle(stage);
+  const px = (v) => parseFloat(cs.getPropertyValue(v)) || 0;
+  return { top: px("padding-top"), right: px("padding-right"), bottom: px("padding-bottom"), left: px("padding-left") };
+}
+
+function dsLayoutChoice(landscape) {
+  const pref = settings.get("ds.layout");
+  if (pref !== "auto") return pref;
+  return landscape ? "side" : "stacked";
+}
+
+let dsCore = "Top/Bottom";
+let dsDims = CORE_DIMS["Top/Bottom"];
+
+function relayout() {
+  if (!rom) return;
+  const ui = systemUi(rom.system);
+  const stageSize = { w: stage.clientWidth, h: stage.clientHeight };
+  const safe = safeInsets();
+  const scaling = settings.get(`scaling.${rom.system}`);
+  stage.dataset.scaling = scaling;
+  let video = { h: ui.h, dar: ui.dar };
+  let reserveTop = 0;
+  const landscape = stageSize.w - safe.left - safe.right >= stageSize.h - safe.top - safe.bottom;
+  if (isDs) {
+    const layout = dsLayoutChoice(landscape);
+    const core = coreLayoutName(layout, layout !== "bigBottom" && settings.get("ds.swap"));
+    if (core !== dsCore) {
+      dsCore = core;
+      dsDims = CORE_DIMS[core];
+      if (started) setCoreOption("melonds_screen_layout", core);
+    }
+    video = dsVideo(dsCore, dsDims);
+    // Keep the HUD corner off the touch screen when the touch screen reaches the top edge.
+    const touchAtTop = dsCore !== "Top/Bottom";
+    if (touchAtTop && !(isTouch && landscape)) reserveTop = 54;
+    document.getElementById("hud-layout").textContent = { stacked: "Stack", side: "Side", bigBottom: "Big" }[layout];
+    document.getElementById("hud-swap").hidden = layout === "bigBottom";
+    document.getElementById("hud-swap").setAttribute("aria-pressed", String(!!settings.get("ds.swap")));
+  }
+  const l = computeStageLayout({
+    stage: stageSize,
+    safe,
+    video,
+    mode: scaling,
+    touch: isTouch && !!controls,
+    ds: isDs,
+    controlScale: settings.get("controls.size"),
+    reserveTop,
+    dpr: devicePixelRatio || 1,
+  });
+  const box = l.screen;
+  Object.assign(game.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
+  game.style.transform = l.stretch ? `translate(${l.stretch.area.x - box.x}px, ${l.stretch.area.y - box.y}px) scale(${l.stretch.sx}, ${l.stretch.sy})` : "";
+  controls?.place(l.controls);
+  const scaleBtn = document.getElementById("hud-scale");
+  scaleBtn.textContent = { fit: "Fit", integer: "1:1", stretch: "Fill" }[l.mode];
+  scaleBtn.setAttribute("aria-label", `Scaling: ${l.mode}`);
+  game.scrollTo(0, 0);
+  if (isDs) {
+    observeCanvas();
+    placeDsOverlay();
+  }
+}
+
+function placeDsOverlay() {
+  const canvas = game.querySelector("canvas");
+  const sr = stage.getBoundingClientRect();
+  const rect = canvas && started ? canvas.getBoundingClientRect() : game.getBoundingClientRect();
+  const b = bottomScreenRect(rect, { core: dsCore, dims: dsDims });
+  dsOverlay.hidden = !b || !started;
+  if (!b) return;
+  Object.assign(dsOverlay.style, { left: `${b.left - sr.left}px`, top: `${b.top - sr.top}px`, width: `${b.width}px`, height: `${b.height}px` });
+}
+
+function setCoreOption(name, value) {
+  try {
+    emu.changeSettingOption(name, value);
+  } catch {
+    /* menu not built yet: EJS_defaultOptions covers boot */
+  }
+}
+
+function applyDsLayout() {
+  setCoreOption("melonds_touch_mode", "Touch");
+  setCoreOption("melonds_screen_gap", "0");
+  setCoreOption("melonds_hybrid_small_screen", "Top");
+  setCoreOption("melonds_screen_layout", dsCore);
+  // Confirm the real output size once the core has produced a frame in the new layout.
+  setTimeout(() => {
+    try {
+      const w = emu.gameManager.getVideoDimensions("width");
+      const h = emu.gameManager.getVideoDimensions("height");
+      if (w > 0 && h > 0 && (w !== dsDims.w || h !== dsDims.h)) {
+        dsDims = { w, h };
+        relayout();
+      }
+    } catch {
+      /* keep the table values */
+    }
+  }, 400);
+  fullscreen.relockOrientation();
+}
+
+let layoutFrame = 0;
+function scheduleLayout() {
+  if (layoutFrame) return;
+  layoutFrame = requestAnimationFrame(() => {
+    layoutFrame = 0;
+    relayout();
+  });
+}
+new ResizeObserver(scheduleLayout).observe(stage);
+// EmulatorJS' container is overflow:hidden but taller inside (hidden menus); focusing something in it
+// scrolls it and shifts the canvas. Keep it pinned so the picture and the DS touch overlay line up.
+game.addEventListener("scroll", () => {
+  if (game.scrollTop || game.scrollLeft) game.scrollTo(0, 0);
+  if (isDs) placeDsOverlay();
+});
+let canvasObserved = false;
+function observeCanvas() {
+  const canvas = game.querySelector("canvas");
+  if (!canvas || canvasObserved) return;
+  canvasObserved = true;
+  new ResizeObserver(() => isDs && placeDsOverlay()).observe(canvas);
+}
+addEventListener("orientationchange", scheduleLayout);
+visualViewport?.addEventListener("resize", scheduleLayout);
+
+// ---------- HUD, menu, keyboard ----------
+
+const hud = new Hud({
+  hud: document.getElementById("hud"),
+  handle: document.getElementById("hud-handle"),
+  stage,
+  canHide: () => started && menu.hidden && !document.querySelector("dialog[open]"),
+});
 
 async function updateMenu() {
   const slot = slotSelect.value;
   document.getElementById("save-state").textContent = `Save state to cloud (slot ${slot})`;
   document.getElementById("load-state").textContent = `Load state from cloud (slot ${slot})`;
+  document.getElementById("hud-save").title = `Save state to cloud (slot ${slot})`;
+  document.getElementById("hud-load").title = `Load state from cloud (slot ${slot})`;
   const saves = await listSaves();
   const s = saves.find((x) => x.kind === "state" && x.slot === slot);
   document.getElementById("slot-info").textContent = s ? `Slot ${slot}: ${new Date(s.updatedAt).toLocaleString()}${s.deviceLabel ? ` · ${s.deviceLabel}` : ""}` : `Slot ${slot} is empty`;
@@ -307,14 +482,30 @@ async function updateMenu() {
 function toggleMenu(open = menu.hidden) {
   menu.hidden = !open;
   menuBtn.setAttribute("aria-expanded", String(open));
-  if (open) updateMenu();
+  if (open) {
+    hud.show(false);
+    updateMenu();
+  } else hud.show(true);
+}
+
+async function exitToShelf() {
+  toggleMenu(false);
+  if (started && !sync.conflict) {
+    const b = readSram();
+    if (b) await sync.noteLocal(b);
+  }
+  if (fullscreen.isActive()) await fullscreen.exit();
+  await powerOff(stage);
+  location.assign(`/?from=${encodeURIComponent(romId)}`);
 }
 
 menuBtn.addEventListener("click", () => toggleMenu());
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !menu.hidden) toggleMenu(false);
+document.addEventListener("pointerdown", (e) => {
+  if (!menu.hidden && !menu.contains(e.target) && !menuBtn.contains(e.target)) toggleMenu(false);
 });
+slotSelect.value = String(settings.get("state.slot"));
 slotSelect.addEventListener("change", () => {
+  settings.set("state.slot", slotSelect.value);
   try {
     emu?.changeSettingOption?.("save-state-slot", slotSelect.value);
   } catch {
@@ -322,19 +513,13 @@ slotSelect.addEventListener("change", () => {
   }
   updateMenu();
 });
-document.getElementById("save-state").addEventListener("click", () => {
-  toggleMenu(false);
-  saveStateToCloud(slotSelect.value);
-});
-document.getElementById("load-state").addEventListener("click", () => {
-  toggleMenu(false);
-  loadStateFromCloud(slotSelect.value);
-});
-document.getElementById("resume").addEventListener("click", () => {
-  toggleMenu(false);
-  loadStateFromCloud("auto");
-});
-document.getElementById("sync-now").addEventListener("click", () => {
+const act = (id, fn) => document.getElementById(id).addEventListener("click", fn);
+act("save-state", () => (toggleMenu(false), saveStateToCloud(slotSelect.value)));
+act("load-state", () => (toggleMenu(false), loadStateFromCloud(slotSelect.value)));
+act("resume", () => (toggleMenu(false), loadStateFromCloud("auto")));
+act("hud-save", () => saveStateToCloud(slotSelect.value));
+act("hud-load", () => loadStateFromCloud(slotSelect.value));
+act("sync-now", () => {
   if (started) {
     const b = readSram();
     if (b) sync.noteLocal(b);
@@ -342,15 +527,66 @@ document.getElementById("sync-now").addEventListener("click", () => {
   sync.kick();
   toggleMenu(false);
 });
+act("open-settings", () => (toggleMenu(false), openSettings()));
+act("exit", exitToShelf);
+act("exit-menu", exitToShelf);
+act("hud-fullscreen", () => fullscreen.toggle());
+act("hud-mute", () => {
+  if (!started) return;
+  const mute = !emu.muted;
+  emu.setVolume(mute ? 0 : emu.volume || 0.5);
+  emu.muted = mute;
+  document.getElementById("hud-mute").setAttribute("aria-pressed", String(mute));
+});
+act("hud-scale", () => {
+  const order = isDs ? ["fit", "integer"] : ["fit", "integer", "stretch"];
+  const cur = settings.get(`scaling.${rom.system}`);
+  settings.set(`scaling.${rom.system}`, order[(order.indexOf(cur) + 1) % order.length]);
+  relayout();
+});
+act("hud-layout", () => {
+  const landscape = stage.clientWidth >= stage.clientHeight;
+  const order = ["stacked", "side", "bigBottom"];
+  const cur = dsLayoutChoice(landscape);
+  settings.set("ds.layout", order[(order.indexOf(cur) + 1) % order.length]);
+});
+act("hud-swap", () => settings.set("ds.swap", !settings.get("ds.swap")));
+for (const k of ["ds.layout", "ds.swap", "controls.size", "controls.leftHanded"]) settings.subscribe(k, scheduleLayout);
 
-// ---------- flush on leave ----------
+fullscreen.init(stage, { orientationFor: () => (isDs ? (dsCore === "Top/Bottom" || dsCore === "Bottom/Top" ? "portrait" : "landscape") : "landscape") });
+fullscreen.on("change", (e) => {
+  const btn = document.getElementById("hud-fullscreen");
+  btn.setAttribute("aria-label", e.detail.active ? "Exit fullscreen" : "Enter fullscreen");
+  scheduleLayout();
+});
 
-// Registered before EmulatorJS loads, so these run before its own beforeunload "exit" handler
-// unmounts the save filesystem.
+addEventListener("keydown", (e) => {
+  if (e.target.closest?.("input, select, textarea, dialog")) return;
+  if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    fullscreen.toggle();
+  } else if (e.key === "Escape" && !menu.hidden) toggleMenu(false);
+});
+game.addEventListener("dblclick", () => {
+  if (started && !isTouch) fullscreen.toggle();
+});
+
+// ---------- leaving / backgrounding ----------
+
+// Registered before EmulatorJS loads, so these run before its own beforeunload "exit" handler.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden" && started && !sync.conflict) {
-    const b = readSram();
-    if (b) sync.noteLocal(b);
+  if (document.visibilityState === "hidden") {
+    if (started && !sync.conflict) {
+      const b = readSram(); // flush first, exactly as before the revamp
+      if (b) sync.noteLocal(b);
+    }
+    if (started && emu && !emu.paused) {
+      emu.pause();
+      pausedForBackground = true;
+    }
+  } else if (pausedForBackground) {
+    pausedForBackground = false;
+    if (!sync.conflict) emu.play();
   }
 });
 const unloadFlush = () => {
@@ -363,6 +599,15 @@ addEventListener("beforeunload", unloadFlush);
 
 function bootEmulator() {
   overlayText.textContent = "Starting emulator…";
+  const defaults = { "virtual-gamepad": "disabled", lockMouse: "disabled" };
+  if (isDs) {
+    Object.assign(defaults, {
+      melonds_touch_mode: "Touch",
+      melonds_screen_layout: dsCore,
+      melonds_screen_gap: "0",
+      melonds_hybrid_small_screen: "Top",
+    });
+  }
   Object.assign(window, {
     EJS_player: "#game",
     EJS_core: rom.core,
@@ -370,20 +615,28 @@ function bootEmulator() {
     EJS_gameName: rom.title,
     EJS_pathtodata: "/vendor/emulatorjs/data/",
     EJS_biosUrl: rom.bios ? rom.bios.url : "",
-    EJS_color: "#8b7bff",
-    EJS_backgroundColor: "#0b0d12",
+    EJS_color: getComputedStyle(document.documentElement).getPropertyValue("--c-accent").trim() || "#ff6a3d",
+    EJS_backgroundColor: "rgba(0, 0, 0, 0)", // the title card shows through until the game starts
     EJS_threads: !!rom.threads,
     EJS_language: "en-US",
     EJS_disableAutoLang: false, // loader.js only skips auto language detection when this is exactly false
-    // No netplay (third-party server) and no "exit emulation" (unmounts the save FS mid-session).
-    EJS_Buttons: { netplay: false, exitEmulation: false },
+    EJS_startButtonName: "Power on",
+    EJS_defaultOptions: defaults,
+    // No netplay (third-party server), no "exit emulation" (unmounts the save FS mid-session), and
+    // no EmulatorJS fullscreen button: fullscreen.js is the single fullscreen state machine.
+    EJS_Buttons: { netplay: false, exitEmulation: false, fullscreen: false },
     EJS_ready() {
       emu = window.EJS_emulator;
       emu.on("saveDatabaseLoaded", onSaveDatabaseLoaded);
-      overlay.hidden = true;
+      // The "Power on" click is a user gesture: the one moment we may enter fullscreen automatically.
+      emu.on("start-clicked", () => {
+        if (settings.get("autoFullscreen")) fullscreen.enter();
+      });
+      overlay.classList.add("is-ready"); // drops behind the game box; "Power on" sits on top
+      overlayText.textContent = "Press Power on";
+      relayout();
     },
     EJS_onGameStart: onGameStart,
-    // EmulatorJS' own Save/Load State buttons go to the cloud slot selected in its settings.
     EJS_onSaveState() {
       saveStateToCloud(emuSlot());
     },
@@ -403,18 +656,52 @@ function fail(text) {
   overlayText.textContent = text;
 }
 
+function maybeShowIosHint() {
+  const ios = /iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches;
+  if (!ios || standalone || settings.get("hint.ios")) return;
+  const hint = document.getElementById("ios-hint");
+  hint.hidden = false;
+  document.getElementById("ios-hint-close").addEventListener("click", () => {
+    settings.set("hint.ios", true);
+    hint.hidden = true;
+  });
+}
+
 async function main() {
   if (!/^[0-9a-f]{40}$/.test(romId)) return fail("Unknown game.");
   let me;
   try {
     [me, rom] = await Promise.all([getJson("/api/auth/me"), getJson(`/api/roms/${romId}`)]);
   } catch (err) {
-    return fail(err?.status === 404 ? "This game is not in the library (or its system is disabled)." : "Could not reach the server.");
+    return fail(err?.status === 404 ? "This game is not on the shelf (or its system is disabled)." : "Could not reach the server.");
   }
   document.title = `${rom.title} · Qikade`;
   document.getElementById("game-title").textContent = rom.title;
+  document.getElementById("boot-title").textContent = rom.title;
+  stage.dataset.system = rom.system;
+  isDs = rom.system === "nds";
+  if (isDs) {
+    document.getElementById("hud-layout").hidden = false;
+    document.getElementById("hud-swap").hidden = false;
+    const landscape = stage.clientWidth >= stage.clientHeight;
+    const layout = dsLayoutChoice(landscape);
+    dsCore = coreLayoutName(layout, layout !== "bigBottom" && settings.get("ds.swap"));
+    dsDims = CORE_DIMS[dsCore];
+    new DsTouch({ overlay: dsOverlay, canvas: () => game.querySelector("canvas"), layout: () => ({ core: dsCore, dims: dsDims }) });
+  }
+  if (isTouch) {
+    controls = new Controls({
+      root: document.getElementById("controls"),
+      system: rom.system,
+      send: (id, value) => started && emu.gameManager.simulateInput(0, id, value),
+    });
+    controls.root.hidden = true;
+  }
+  relayout();
+  maybeShowIosHint();
   if (rom.biosRequired && !rom.bios) {
-    return fail(`${rom.systemLabel} needs a BIOS file in data/bios/${rom.system}/ on the server.`);
+    return fail(`This system needs a BIOS file in data/bios/${rom.system}/ on the server.`);
   }
 
   sync = new SramSync({ romId: rom.id, userId: me.id, deviceLabel: deviceLabel(), onStatus: setChip, resolveConflict, applyCloud });

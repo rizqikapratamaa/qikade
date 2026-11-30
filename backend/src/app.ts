@@ -90,15 +90,17 @@ export async function buildApp(config: Config, opts: { logger?: boolean } = {}):
   // ---- pages ----
   const pagesDir = path.join(config.frontendDir, "pages");
   function page(reply: FastifyReply, name: string) {
+    // Every page is cross-origin isolated (all subresources are same-origin). The player needs it for
+    // SharedArrayBuffer; the other pages share it so library <-> player navigations stay in one
+    // browsing context group and cross-document view transitions can run (ADR-0007, ADR-0020).
+    reply.header("Cross-Origin-Opener-Policy", "same-origin");
+    reply.header("Cross-Origin-Embedder-Policy", "require-corp");
     return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-cache").send(fs.createReadStream(path.join(pagesDir, name)));
   }
   app.get("/login", async (request, reply) => (request.user ? reply.redirect("/") : page(reply, "login.html")));
   app.get("/", async (request, reply) => (request.user ? page(reply, "index.html") : reply.redirect("/login")));
   app.get("/play/:romId", async (request, reply) => {
     if (!request.user) return reply.redirect("/login");
-    // Cross-origin isolation so threaded cores (Phase 2) get SharedArrayBuffer; all subresources are same-origin.
-    reply.header("Cross-Origin-Opener-Policy", "same-origin");
-    reply.header("Cross-Origin-Embedder-Policy", "require-corp");
     reply.header("Content-Security-Policy", PLAYER_CSP);
     return page(reply, "play.html");
   });

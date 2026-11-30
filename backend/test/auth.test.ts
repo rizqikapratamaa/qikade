@@ -148,6 +148,9 @@ test("public endpoints and page redirects", async () => {
   assert.equal(loginPage.headers["strict-transport-security"], "max-age=31536000");
   assert.equal(loginPage.headers["x-content-type-options"], "nosniff");
   assert.equal(loginPage.headers["referrer-policy"], "no-referrer");
+  // Every page is cross-origin isolated so library <-> player navigations share a browsing context group.
+  assert.equal(loginPage.headers["cross-origin-opener-policy"], "same-origin");
+  assert.equal(loginPage.headers["cross-origin-embedder-policy"], "require-corp");
   // HTML is never served by the static handler (would bypass the auth redirect).
   assert.equal((await t.app.inject({ url: "/pages/index.html" })).statusCode, 404);
 });
