@@ -93,7 +93,7 @@
   /* layers */
   --z-shelf: 1;
   --z-header: 10;
-  --z-hud: 20;
+  --z-hud: 24; /* above --z-controls: the side control zones cover the HUD corner in landscape */
   --z-controls: 22;
   --z-menu: 30;
   --z-overlay: 40;

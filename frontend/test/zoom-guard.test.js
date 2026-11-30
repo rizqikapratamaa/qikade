@@ -12,9 +12,9 @@ let now = 1000;
 Date.now = () => now;
 await import("../js/zoom-guard.js");
 
-const tap = (target = new Element()) => {
+const tap = (target = new Element(), x = 100, y = 100) => {
   let prevented = false;
-  handlers.touchend({ target, preventDefault: () => (prevented = true) });
+  handlers.touchend({ target, changedTouches: [{ clientX: x, clientY: y }], preventDefault: () => (prevented = true) });
   return prevented;
 };
 
@@ -24,6 +24,13 @@ test("second tap within 350 ms is cancelled, a slow one is not", () => {
   assert.equal(tap(), true);
   now += 1000;
   assert.equal(tap(), false);
+});
+
+test("a quick tap far from the previous one (game button, then HUD button) is kept", () => {
+  now += 5000;
+  tap(new Element(), 100, 300);
+  now += 100;
+  assert.equal(tap(new Element(), 800, 20), false);
 });
 
 test("taps in form fields are never cancelled", () => {

@@ -24,6 +24,7 @@ import { DsTouch, coreLayoutName, dsVideo, bottomScreenRect, CORE_DIMS } from ".
 import { powerOff, installViewTransitionGuards } from "./transitions.js";
 import { openSettings } from "./settings-panel.js";
 import "./zoom-guard.js";
+import { installAudioUnlock } from "./audio-unlock.js";
 
 settings.applyDocumentPrefs();
 installViewTransitionGuards();
@@ -51,6 +52,7 @@ const isTouch = matchMedia("(pointer: coarse)").matches || (navigator.maxTouchPo
 
 let rom;
 let emu = null; // window.EJS_emulator once ready
+const unlockAudio = installAudioUnlock(() => window.EJS_emulator);
 let sync;
 let started = false;
 let autoEtag = null;
@@ -664,6 +666,7 @@ function bootEmulator() {
       emu.on("saveDatabaseLoaded", onSaveDatabaseLoaded);
       // The "Power on" click is a user gesture: the one moment we may enter fullscreen automatically.
       emu.on("start-clicked", () => {
+        unlockAudio();
         if (settings.get("autoFullscreen")) fullscreen.enter();
       });
       overlay.classList.add("is-ready"); // drops behind the game box; "Power on" sits on top

@@ -68,3 +68,4 @@ desktop want different layouts and control sizes.
 - 2026-11-30: implemented and accepted. Added `state.slot` and `hint.ios`; motion uses
   `system | reduce`.
 - 2026-11-30: added `speed.ff` (fast-forward 2×/3×/4×) and `video.upscale` (graphics upscaling via EmulatorJS' bundled shaders) to the settings dialog.
+- 2026-11-30: `frontend/audio/silence.wav` (generated silence, no game audio) is the one audio file, used only by `audio-unlock.js` on old iOS Safari (ADR-0021). UI sounds stay synthesized.
