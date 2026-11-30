@@ -114,9 +114,23 @@ export async function buildApp(config: Config, opts: { logger?: boolean } = {}):
     allowedPath: (p) => !p.endsWith(".html") && !p.startsWith("/pages/"),
     cacheControl: false,
     setHeaders(res, filePath) {
-      const vendor = filePath.includes(`${path.sep}vendor${path.sep}`);
-      res.setHeader("Cache-Control", vendor ? "public, max-age=604800" : "no-cache");
+      // Unversioned URLs (including the legacy /vendor/... path) must revalidate, or a CDN keeps
+      // serving stale copies after a deploy.
+      res.setHeader("Cache-Control", "no-cache");
       if (filePath.endsWith(".webmanifest")) res.setHeader("Content-Type", "application/manifest+json");
+    },
+  });
+
+  // EmulatorJS under a versioned path (/ejs/<version-rev>/data/...): new URLs on every EmulatorJS or
+  // layout change, so it can be cached immutably by browsers and Cloudflare (ADR-0011).
+  await app.register(fastifyStatic, {
+    root: path.join(config.frontendDir, "vendor", "emulatorjs"),
+    prefix: config.ejsPath.replace(/data\/$/, ""),
+    decorateReply: false,
+    index: false,
+    cacheControl: false,
+    setHeaders(res) {
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     },
   });
 

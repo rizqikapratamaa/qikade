@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 
 /**
@@ -37,6 +38,8 @@ export interface Config {
   biosDir: string;
   savesDir: string;
   coversDir: string;
+  /** Versioned public path of the vendored EmulatorJS data folder, e.g. /ejs/4.2.3-r2/data/ */
+  ejsPath: string;
   frontendDir: string;
   enabledSystems: string[];
   cookieSecure: boolean;
@@ -86,6 +89,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
 
   const autosave = Number(overrides.autosaveStateSeconds ?? env.AUTOSAVE_STATE_SECONDS ?? 60);
 
+  const frontendDir = path.resolve(overrides.frontendDir ?? env.FRONTEND_DIR ?? path.join(import.meta.dirname, "..", "..", "frontend"));
+  let ejsRev = "dev";
+  try {
+    ejsRev = fs.readFileSync(path.join(frontendDir, "vendor", "emulatorjs", ".version"), "utf8").trim().replace(/[^A-Za-z0-9._-]/g, "") || "dev";
+  } catch {
+    /* not fetched yet */
+  }
+
   return {
     port: overrides.port ?? Number(env.PORT ?? 3000),
     host: overrides.host ?? env.HOST ?? "0.0.0.0",
@@ -96,7 +107,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     biosDir: path.join(dataDir, "bios"),
     savesDir: path.join(dataDir, "saves"),
     coversDir: path.join(dataDir, "covers"),
-    frontendDir: path.resolve(overrides.frontendDir ?? env.FRONTEND_DIR ?? path.join(import.meta.dirname, "..", "..", "frontend")),
+    frontendDir,
+    ejsPath: `/ejs/${ejsRev}/data/`,
     enabledSystems,
     cookieSecure,
     trustProxy,

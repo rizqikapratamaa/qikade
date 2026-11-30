@@ -323,6 +323,7 @@ export function registerLibraryRoutes(app: FastifyInstance, db: DB, config: Conf
       biosRequired: sys.bios.required,
       threads: sys.threads,
       autosaveStateSeconds: config.autosaveStateSeconds,
+      ejsPath: config.ejsPath,
     };
   });
 

@@ -646,7 +646,7 @@ function bootEmulator() {
     EJS_core: rom.core,
     EJS_gameUrl: rom.fileUrl,
     EJS_gameName: rom.title,
-    EJS_pathtodata: "/vendor/emulatorjs/data/",
+    EJS_pathtodata: rom.ejsPath, // versioned, immutable-cached EmulatorJS folder
     EJS_biosUrl: rom.bios ? rom.bios.url : "",
     EJS_color: getComputedStyle(document.documentElement).getPropertyValue("--c-accent").trim() || "#ff6a3d",
     EJS_backgroundColor: "rgba(0, 0, 0, 0)", // the title card shows through until the game starts
@@ -678,7 +678,7 @@ function bootEmulator() {
     },
   });
   const s = document.createElement("script");
-  s.src = "/vendor/emulatorjs/data/loader.js";
+  s.src = `${rom.ejsPath}loader.js`;
   s.onerror = () => fail("EmulatorJS is missing on the server (run scripts/fetch-emulatorjs.sh).");
   document.body.append(s);
 }

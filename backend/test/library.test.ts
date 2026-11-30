@@ -191,3 +191,15 @@ test("imageType sniffs JPEG, PNG and WebP only", () => {
   assert.equal(imageType(Buffer.from("<svg></svg>")), null);
   assert.equal(imageType(Buffer.from("GIF89a")), null);
 });
+
+test("EmulatorJS is served from a versioned, immutable path advertised to the player", async () => {
+  const meta = (await t.app.inject({ url: `/api/roms/${romId}`, headers: { cookie } })).json();
+  assert.match(meta.ejsPath, /^\/ejs\/[A-Za-z0-9._-]+\/data\/$/);
+  const loader = await t.app.inject({ url: `${meta.ejsPath}loader.js` });
+  if (loader.statusCode === 404) return; // EmulatorJS not fetched in this checkout
+  assert.equal(loader.statusCode, 200);
+  assert.equal(loader.headers["cache-control"], "public, max-age=31536000, immutable");
+  const legacy = await t.app.inject({ url: "/vendor/emulatorjs/data/loader.js" });
+  assert.equal(legacy.headers["cache-control"], "no-cache");
+  assert.equal((await t.app.inject({ url: `${meta.ejsPath}../../../backend/src/app.ts` })).statusCode, 404);
+});

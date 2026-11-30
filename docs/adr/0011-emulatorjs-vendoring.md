@@ -68,3 +68,4 @@ Run `sh scripts/fetch-emulatorjs.sh` twice: the second run prints "already prese
 
 - 2026-11-30: created.
 - 2026-11-30: the concatenation drops `//# sourceMappingURL=` lines (the `.map` files are not shipped; Safari's inspector requested `socket.io.min.js.map` and got 404). The install marker is now `<version>-r<LAYOUT_REV>` (`4.2.3-r2`), so a layout change in the script triggers a re-install.
+- 2026-11-30: **EmulatorJS is served from a versioned path `/ejs/<.version>/data/`** (e.g. `/ejs/4.2.3-r2/data/`) with `Cache-Control: public, max-age=31536000, immutable`; `config.ejsPath` reads the install marker at startup. Cloudflare had cached the old unversioned `/vendor/...` files for 7 days, so a deploy did not reach users. Any EmulatorJS or layout change now produces new URLs. The legacy `/vendor/...` and all other static files are `no-cache`. When you change what the fetch script produces, bump `LAYOUT_REV`.
