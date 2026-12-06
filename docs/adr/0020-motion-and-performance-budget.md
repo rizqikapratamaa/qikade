@@ -37,13 +37,22 @@ phone every dropped frame shows. Accessibility requires respecting reduced-motio
   It runs once per page load, not on search.
 - **Hover/focus:** the cartridge lifts 14 px and tilts up to ±8° (pointer-driven); keyboard focus
   lifts without tilting. Press makes it shrink slightly. The shadow fades through opacity.
-- **Launch sequence (≈1.2 s, skippable by any key or pointer press):** a scrim fades in; the
-  cartridge flies to the centre of the screen and scales up (≈530 ms); a short "insert" drop; a
-  power-on flash (radial accent burst, 340 ms); then navigation. At the moment of navigation the
-  cartridge body gets `view-transition-name: game-stage`, and the player stage has the same name, so
-  browsers with **cross-document view transitions** (`@view-transition { navigation: auto; }`, in
-  Chrome and Safari 18+) morph the cartridge into the stage. Other browsers just navigate. It has
-  finished, or been skipped, before EmulatorJS loads.
+- **Launch sequence (≈1.3 s, skippable by any key or pointer press):** a scrim fades in and a generic
+  top-loading console (an original shape, no brand marks, ADR-0019) rises from below the centre of the
+  screen. The cartridge is **cloned into a fixed `.launch-rig` layer** (the shelf row has
+  `overflow-x: auto`, which clips overflow on both axes, so animating the original got it cut off) and the
+  original is hidden with `visibility`. The clone flies from its shelf position to just above the
+  console's slot and scales up (≈510 ms), holds a beat, then drops into the slot (≈250 ms) and goes
+  behind the console's front panel, which is what makes it look inserted (28 % of it stays above the
+  slot). The insert sound plays at that moment, the console settles 4 px, the power LED takes the
+  system accent and a power-on flash (radial accent burst, 340 ms) covers the screen before navigation.
+  The console is sized from the viewport (≤ 460 px wide, ≤ 84 % of the height), so it also fits an
+  iPhone in landscape. At the moment of navigation the **flash element** gets
+  `view-transition-name: game-stage` and the player stage has the same name, so browsers with
+  **cross-document view transitions** (`@view-transition { navigation: auto; }`, in Chrome and Safari
+  18+) cross-fade the flash into the stage. Other browsers just navigate. It has finished, or been
+  skipped, before EmulatorJS loads. A back/forward cache restore removes the scrim, the rig and
+  `is-launching`.
 - **Exit:** the HUD power button flushes the SRAM (as before), leaves fullscreen, runs a 380 ms
   CRT-style "power-off" collapse of the stage, and navigates to `/?from=<romId>`. The library then
   scrolls that cartridge into view, plays a short "return to shelf" drop and focuses it.
@@ -84,3 +93,7 @@ phone every dropped frame shows. Accessibility requires respecting reduced-motio
 - 2026-11-30: proposed.
 - 2026-11-30: implemented and accepted. Exact timings recorded. COOP/COEP moved to all pages so
   view transitions can run; the boot-only and saving-only LED exceptions documented.
+- 2026-12-06: launch sequence redesigned. The cartridge used to fly inside the shelf row, where it was
+  clipped, and "inserted" into empty space. It is now cloned into a fixed layer and inserted into a
+  generated console slot; the view-transition name moved from the cartridge body to `.launch-flash`.
+  No new assets: the console is CSS only.

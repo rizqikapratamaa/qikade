@@ -1,5 +1,5 @@
-// All page-level motion (ADR-0020): the cartridge launch sequence, power-off on exit, the return to
-// the shelf, and view-transition plumbing. Only transform and opacity are animated, through the
+// All page-level motion (ADR-0020): the cartridge launch sequence (cartridge into a console), power-off
+// on exit, the return to the shelf, and view-transition plumbing. Only transform and opacity are animated, through the
 // Web Animations API. Under reduced motion every function resolves immediately without movement.
 
 import { reducedMotion } from "./settings.js";
@@ -19,15 +19,36 @@ function settle(anim) {
   return anim.finished.catch(() => {});
 }
 
+const SLOT_GAP = 22; // px of air between the hovering cartridge and the slot
+const SHOWN_AFTER_INSERT = 0.28; // fraction of the cartridge still above the slot when it is in
+
+function el(cls, parent) {
+  const n = document.createElement("span");
+  n.className = cls;
+  parent?.append(n);
+  return n;
+}
+
+/** Remove everything the launch sequence added (also after a back/forward cache restore). */
+function clearLaunch() {
+  for (const n of document.querySelectorAll(".launch-scrim, .launch-rig")) n.remove();
+  for (const c of document.querySelectorAll(".cart.is-launching")) c.classList.remove("is-launching");
+}
+addEventListener("pageshow", (e) => e.persisted && clearLaunch());
+
 /**
- * Launch: the cartridge slides toward the screen, drops in ("insert"), a power-on flash, then we
- * navigate; the browser morphs the cartridge into the player stage when it supports cross-document
- * view transitions. Any key, click or tap skips straight to the game. About 1.2 s in total.
+ * The cartridge is cloned into a fixed layer (the shelf row clips overflow, so animating the
+ * original gets it cut off) and the clone flies to a generic top-loading console that rises from
+ * the bottom of the screen. It then drops into the slot, goes behind the console's front panel, the
+ * power LED lights and a flash covers the screen before we navigate. Where cross-document view
+ * transitions exist, the flash is what morphs into the player stage. Any key, click or tap skips
+ * straight to the game. About 1.3 s in total.
  * @param {HTMLElement} cart the .cart link  @param {string} href  @param {() => void} [onInsert]
  */
 export function launchCartridge(cart, href, onInsert) {
   const go = () => location.assign(href);
-  if (reducedMotion() || !cart.animate) return go();
+  const tilt = cart.querySelector(".cart-tilt");
+  if (reducedMotion() || !cart.animate || !tilt) return go();
 
   let done = false;
   const finish = () => {
@@ -35,40 +56,87 @@ export function launchCartridge(cart, href, onInsert) {
     done = true;
     removeEventListener("keydown", finish, true);
     removeEventListener("pointerdown", finish, true);
-    const body = cart.querySelector(".cart-body");
-    if (body) body.style.viewTransitionName = STAGE_VT_NAME;
+    const flash = document.querySelector(".launch-flash");
+    if (flash) flash.style.viewTransitionName = STAGE_VT_NAME;
     go();
   };
   addEventListener("keydown", finish, true);
   addEventListener("pointerdown", finish, true);
 
-  const tilt = cart.querySelector(".cart-tilt");
+  // Where the cartridge is now, and how big the console and the cartridge must be.
   const rect = tilt.getBoundingClientRect();
-  const dx = innerWidth / 2 - (rect.left + rect.width / 2);
-  const dy = innerHeight / 2 - (rect.top + rect.height / 2);
-  const scale = Math.min(2.4, (innerHeight * 0.5) / rect.height);
+  const w0 = tilt.offsetWidth;
+  const h0 = tilt.offsetHeight;
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  let W = Math.min(460, innerWidth * 0.86);
+  let scale = 1;
+  let H = h0;
+  let panelH = 0;
+  let total = 0;
+  for (let i = 0; i < 4; i++) {
+    scale = Math.min(2.4, (W * 0.44) / w0);
+    H = h0 * scale;
+    panelH = Math.max(W * 0.4, H * (1 - SHOWN_AFTER_INSERT) + 18);
+    total = H + SLOT_GAP + panelH;
+    if (total <= innerHeight * 0.84) break;
+    W *= (innerHeight * 0.84) / total;
+  }
+  const rigLeft = (innerWidth - W) / 2;
+  const slotY = (innerHeight - total) / 2 + H + SLOT_GAP; // the console's top edge
 
-  const scrim = document.createElement("div");
-  scrim.className = "launch-scrim";
-  document.body.append(scrim);
+  const scrim = el("launch-scrim", document.body);
+  const rig = el("launch-rig", document.body);
+  rig.setAttribute("aria-hidden", "true");
+  rig.style.cssText = `left:${rigLeft}px;top:${slotY}px;width:${W}px;height:${panelH}px;--slot-w:${w0 * scale + 24}px;`;
+  rig.style.setProperty("--accent", cart.style.getPropertyValue("--accent"));
+  el("rig-back", rig);
+  const clone = tilt.cloneNode(true);
+  clone.className = "rig-cart";
+  clone.removeAttribute("aria-hidden");
+  clone.querySelector("img")?.setAttribute("loading", "eager");
+  clone.style.cssText = `left:${cx - w0 / 2 - rigLeft}px;top:${cy - h0 / 2 - slotY}px;width:${w0}px;height:${h0}px;`;
+  rig.append(clone);
+  const front = el("rig-front", rig);
+  const led = el("rig-led", front);
+  el("rig-vents", front);
+  el("rig-buttons", front);
+  el("rig-stripe", front);
+  el("rig-lip", rig);
   cart.classList.add("is-launching");
 
-  scrim.animate([{ opacity: 0 }, { opacity: 0.92 }], { duration: 480, fill: "forwards", easing: "ease-out" });
-  const slide = tilt.animate(
+  scrim.animate([{ opacity: 0 }, { opacity: 0.92 }], { duration: 420, fill: "forwards", easing: "ease-out" });
+  rig.animate(
     [
-      { transform: "translate(0, -14px) scale(1)" },
-      { transform: `translate(${dx}px, ${dy - 30}px) scale(${scale})`, offset: 0.62 },
-      { transform: `translate(${dx}px, ${dy - 30}px) scale(${scale})`, offset: 0.7 },
-      { transform: `translate(${dx}px, ${dy + 40}px) scale(${scale * 0.94})` },
+      { opacity: 0, transform: "translateY(48px)" },
+      { opacity: 1, transform: "translateY(0)" },
     ],
-    { duration: 860, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", fill: "forwards" },
+    { duration: 380, fill: "backwards", easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
   );
-  setTimeout(() => !done && onInsert?.(), 640);
-  settle(slide).then(() => {
+
+  // Fly above the slot (centre of the slot, `SLOT_GAP` above it), hold a beat, then drop in.
+  const dx = W / 2 - (cx - rigLeft);
+  const hoverDy = -SLOT_GAP - H / 2 - (cy - slotY);
+  const insertDy = H * (0.5 - SHOWN_AFTER_INSERT) - (cy - slotY);
+  const at = (y) => `translate(${dx}px, ${y}px) scale(${scale})`;
+  const fly = clone.animate(
+    [
+      { transform: "translate(0, 0) scale(1)", easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+      { transform: at(hoverDy), offset: 0.62, easing: "linear" },
+      { transform: at(hoverDy), offset: 0.72, easing: "cubic-bezier(0.55, 0, 0.8, 0.45)" },
+      { transform: at(insertDy) },
+    ],
+    { duration: 820, fill: "forwards" },
+  );
+  setTimeout(() => !done && onInsert?.(), 740);
+  settle(fly).then(() => {
     if (done) return;
+    // Clunk: the console settles, the power LED comes on, then the screen flashes.
+    rig.animate([{ transform: "translateY(0)" }, { transform: "translateY(4px)", offset: 0.4 }, { transform: "translateY(0)" }], { duration: 160, easing: "ease-out" });
+    led.classList.add("on");
     const flash = document.querySelector(".launch-flash");
-    const f = flash.animate([{ opacity: 0 }, { opacity: 0.95, offset: 0.4 }, { opacity: 0 }], { duration: 340, easing: "ease-out" });
-    setTimeout(finish, 200);
+    const f = flash.animate([{ opacity: 0 }, { opacity: 0.95, offset: 0.4 }, { opacity: 0 }], { duration: 340, delay: 90, easing: "ease-out" });
+    setTimeout(finish, 290);
     settle(f);
   });
 }

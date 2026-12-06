@@ -358,8 +358,92 @@
   opacity: 0;
   pointer-events: none;
 }
-.cart.is-launching {
+.cart.is-launching .cart-tilt,
+.cart.is-launching .cart-shadow {
+  visibility: hidden; /* the clone in .launch-rig is what flies */
+}
+
+/* The console the cartridge is inserted into: an original top-loader, no brand marks (ADR-0019).
+ * Layers, back to front: slot interior, the cartridge, the front panel, the slot lip. The cartridge
+ * going behind the front panel is what makes it look inserted. */
+.launch-rig {
+  position: fixed;
   z-index: calc(var(--z-overlay) - 1);
+  pointer-events: none;
+}
+.rig-back {
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  width: var(--slot-w);
+  height: 14px;
+  transform: translateX(-50%);
+  border-radius: 5px;
+  background: #07060a;
+}
+.rig-cart {
+  position: absolute;
+  display: block;
+  will-change: transform;
+}
+.rig-front {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 12px 12px 18px 18px;
+  background: linear-gradient(180deg, #34303f, #1d1a24 70%, #16131c);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 26px 44px -10px rgba(0, 0, 0, 0.7);
+}
+.rig-lip {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  width: calc(var(--slot-w) + 14px);
+  height: 12px;
+  transform: translateX(-50%);
+  border-radius: 6px;
+  background: linear-gradient(#0c0a10, #1d1a24);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.rig-led {
+  position: absolute;
+  left: 7%;
+  bottom: 22%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #3a3544;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+.rig-led.on {
+  background: var(--accent);
+  box-shadow: 0 0 10px 2px var(--accent);
+}
+.rig-vents {
+  position: absolute;
+  right: 7%;
+  bottom: 18%;
+  width: 26%;
+  height: 22%;
+  background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.55) 0 3px, transparent 3px 8px);
+  border-radius: 2px;
+}
+.rig-buttons {
+  position: absolute;
+  left: 7%;
+  top: 26%;
+  width: 32px;
+  height: 11px;
+  background: radial-gradient(circle at 5.5px 5.5px, #4a4557 5px, transparent 5.5px), radial-gradient(circle at 26.5px 5.5px, #4a4557 5px, transparent 5.5px);
+}
+.rig-stripe {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6px;
+  background: var(--accent);
+  opacity: 0.85;
 }
 
 @media (max-width: 640px) {
