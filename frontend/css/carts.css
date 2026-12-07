@@ -21,6 +21,8 @@
     linear-gradient(160deg, color-mix(in srgb, var(--accent, var(--sys-gba)) 82%, #fff 18%), color-mix(in srgb, var(--accent, var(--sys-gba)) 62%, #000 38%));
   clip-path: var(--clip);
 }
+/* Per shape: --ar is the silhouette, --cov the cover art's width / height (the label window takes
+ * this shape so art is never cropped), --lab-t / --lab-h the window's top and height. */
 /* grip ridges near the bottom edge */
 .cart-body::after {
   content: "";
@@ -34,34 +36,58 @@
 }
 
 .cart-body[data-shape="wide"] {
-  --ar: 1.18;
+  --ar: 1.12;
+  --cov: 1;
+  --lab-t: 14%;
+  --lab-h: 62%;
   --clip: polygon(7% 0, 93% 0, 100% 9%, 100% 100%, 0 100%, 0 9%);
 }
 .cart-body[data-shape="tall"] {
   --ar: 0.8;
+  --cov: 1;
+  --lab-t: 14%;
+  --lab-h: 60%;
   --clip: polygon(0 0, 78% 0, 100% 14%, 100% 100%, 0 100%);
 }
 .cart-body[data-shape="block"] {
-  --ar: 0.86;
+  --ar: 0.8;
+  --cov: 0.72;
+  --lab-t: 14%;
+  --lab-h: 62%;
   --clip: polygon(0 4%, 22% 4%, 22% 0, 78% 0, 78% 4%, 100% 4%, 100% 100%, 0 100%);
 }
 .cart-body[data-shape="round"] {
   --ar: 1.04;
+  --cov: 1.35;
+  --lab-t: 14%;
+  --lab-h: 60%;
   --clip: inset(0 0 0 0 round 22% 22% 4% 4%);
 }
 .cart-body[data-shape="slab"] {
   --ar: 0.76;
+  --cov: 0.72;
+  --lab-t: 14%;
+  --lab-h: 62%;
   --clip: polygon(12% 0, 88% 0, 100% 7%, 100% 100%, 0 100%, 0 7%);
 }
 .cart-body[data-shape="mini"] {
   --ar: 0.94;
+  --cov: 1.11;
+  --lab-t: 14%;
+  --lab-h: 60%;
   --clip: polygon(16% 0, 100% 0, 100% 100%, 0 100%, 0 16%);
 }
 .cart-body[data-shape="wing"] {
-  --ar: 1.1;
+  --ar: 1.15;
+  --cov: 1.43;
+  --lab-t: 14%;
+  --lab-h: 60%;
   --clip: polygon(0 0, 100% 0, 92% 100%, 8% 100%);
 }
 .cart-body[data-shape="disc"] {
   --ar: 1;
+  --cov: 1;
+  --lab-t: 10%;
+  --lab-h: 74%;
   --clip: inset(0 0 0 0 round 6%);
 }

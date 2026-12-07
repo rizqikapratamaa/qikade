@@ -197,8 +197,16 @@
   height: 7px;
   background: var(--accent);
 }
-/* Owner-supplied cover art (data/covers/, ADR-0019): fills the label window. */
+/* Owner-supplied cover art (data/covers/, ADR-0019): the label window takes the art's own aspect
+ * ratio (--cov; set from the image once it loads, shape default before) so nothing is cropped. */
 .cart-label.has-cover {
+  left: 50%;
+  right: auto;
+  top: var(--lab-t, 14%);
+  bottom: auto;
+  width: min(84%, calc(var(--lab-h, 60%) * var(--cov, 1.2) / var(--ar, 0.9)));
+  aspect-ratio: var(--cov, 1.2);
+  transform: translateX(-50%);
   padding: 0;
   background: #231c16;
 }
@@ -208,7 +216,6 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 30%; /* square box art in a landscape label: keep the logo */
 }
 .cart-label.has-cover::before {
   z-index: 1; /* keep the accent stripe over the art */

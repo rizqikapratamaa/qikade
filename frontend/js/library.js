@@ -26,6 +26,18 @@ function cartLabel(rom) {
   return parts.join(", ");
 }
 
+/** Cover art; once loaded, its aspect ratio sizes the label window (see .cart-label.has-cover). */
+function coverImg(src) {
+  const img = el("img", { class: "cart-cover", src, alt: "", loading: "lazy", decoding: "async", draggable: "false" });
+  const fit = () => {
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    const ratio = Math.min(2, Math.max(0.5, img.naturalWidth / img.naturalHeight));
+    img.parentElement?.style.setProperty("--cov", ratio.toFixed(3));
+  };
+  img.addEventListener("load", fit, { once: true });
+  return img;
+}
+
 function cart(rom, index) {
   const ui = systemUi(rom.system);
   const meta = [];
@@ -45,7 +57,7 @@ function cart(rom, index) {
         el(
           "span",
           { class: `cart-label${rom.coverUrl ? " has-cover" : ""}` },
-          rom.coverUrl ? el("img", { class: "cart-cover", src: rom.coverUrl, alt: "", loading: "lazy", decoding: "async", draggable: "false" }) : null,
+          rom.coverUrl ? coverImg(rom.coverUrl) : null,
           el("span", { class: "cart-tag" }, ui.tag),
           el("span", { class: "cart-title" }, rom.title),
         ),
