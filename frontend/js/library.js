@@ -46,7 +46,7 @@ function cart(rom, index) {
   if (!meta.length && rom.lastPlayedAt) meta.push(el("span", {}, timeAgo(rom.lastPlayedAt)));
   const a = el(
     "a",
-    { class: "cart", href: `/play/${rom.id}`, "data-id": rom.id, "aria-label": cartLabel(rom), style: `--i:${index}; --accent: var(--sys-${rom.system}, var(--c-muted))` },
+    { class: `cart${rom.coverUrl ? " has-caption" : ""}`, href: `/play/${rom.id}`, "data-id": rom.id, "aria-label": cartLabel(rom), style: `--i:${index}; --accent: var(--sys-${rom.system}, var(--c-muted))` },
     el("span", { class: "cart-shadow", "aria-hidden": "true" }),
     el(
       "span",
@@ -63,6 +63,7 @@ function cart(rom, index) {
         ),
       ),
     ),
+    rom.coverUrl ? el("span", { class: "cart-caption", "aria-hidden": "true" }, rom.title) : null,
     el("span", { class: "cart-meta", "aria-hidden": "true" }, meta),
   );
   a.dataset.search = `${rom.title} ${rom.filename} ${ui.tag}`.toLowerCase();
