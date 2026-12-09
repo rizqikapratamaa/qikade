@@ -72,6 +72,42 @@ body.player-page {
   border-radius: var(--r-pill) !important;
 }
 
+/* EmulatorJS volume slider. base.css gives every <input> a 40px min-height, fill and border, which
+ * turned it into a fat white pill; reset that and give it a slim accent-filled track. Static:
+ * the only transition is EmulatorJS' own thumb ease (one-shot, ADR-0020). */
+#game .ejs_volume_parent input[type="range"] {
+  min-height: 0;
+  height: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.28);
+  color: var(--c-accent); /* EmulatorJS fills the track with currentColor */
+  accent-color: var(--c-accent);
+  cursor: pointer;
+}
+#game .ejs_volume_parent input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: var(--r-pill);
+}
+#game .ejs_volume_parent input[type="range"]::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  background: #f3ecdf;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+#game .ejs_volume_parent input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: var(--r-pill);
+}
+#game .ejs_volume_parent input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  background: #f3ecdf;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
 /* DS touch layer: sits over the bottom screen, outside EmulatorJS' DOM. */
 .ds-touch {
   position: absolute;
