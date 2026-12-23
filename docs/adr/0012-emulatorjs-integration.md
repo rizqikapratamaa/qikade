@@ -54,6 +54,8 @@ server" next to a usable button. Qikade therefore wraps two methods of the insta
   wrapper answers that from `rom.size`, and answers the `GET` with the bytes already in memory, once.
   Every other path, and a second request, goes to the original method. If EmulatorJS already has the
   game in IndexedDB with the right size, `preload()` does not download it again.
+  The download goes into one buffer of `rom.size` (`fetchGame`), because PlayStation discs reach 500 MB and
+  a phone can't hold two copies.
 - `emulator.startGameError(message)`: also shows Qikade's own error page with "Try again".
 
 The core is fetched by the name `downloadGameCore` works out (`coreUrl()`: the core report's

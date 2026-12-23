@@ -948,24 +948,19 @@ function hookEmulator() {
   };
 }
 
-/** Download a file, reporting the bytes so far. */
-async function fetchBytes(url, onBytes) {
-  const res = await fetch(url, { credentials: "same-origin" });
+/** Download the game into one buffer of its size: a disc can be 500 MB, too much for a phone to hold twice. */
+async function fetchGame(onBytes) {
+  const res = await fetch(rom.fileUrl, { credentials: "same-origin" });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const parts = [];
-  let loaded = 0;
+  const bytes = new Uint8Array(rom.size);
+  let at = 0;
   for (const reader = res.body.getReader(); ; ) {
     const { done, value } = await reader.read();
     if (done) break;
-    parts.push(value);
-    onBytes((loaded += value.length));
+    bytes.set(value, at); // throws when there is more than expected
+    onBytes((at += value.length));
   }
-  const bytes = new Uint8Array(loaded);
-  let at = 0;
-  for (const p of parts) {
-    bytes.set(p, at);
-    at += p.length;
-  }
+  if (at !== bytes.length) throw new Error(`got ${at} of ${bytes.length} bytes`);
   return bytes;
 }
 
@@ -987,11 +982,11 @@ async function preload() {
   show();
   const tick = setInterval(show, 1000); // "slow" must also show when nothing arrives at all
   // Only a head start through the browser's cache: if it fails, EmulatorJS downloads the core itself.
-  const core = coreUrl().then((url) => fetchBytes(url, () => {})).catch(() => {});
+  const core = coreUrl().then(fetch).then((res) => res.arrayBuffer()).catch(() => {});
   try {
     const kept = await emu.storage.rom.get(rom.fileUrl.split("/").pop()).catch(() => null);
     if (kept?.["content-length"] !== String(total)) {
-      romBytes = await fetchBytes(rom.fileUrl, (n) => {
+      romBytes = await fetchGame((n) => {
         loaded = n;
         show();
       });
