@@ -56,11 +56,43 @@ export function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-export function timeAgo(ms) {
-  const s = Math.round((Date.now() - ms) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  const d = Math.floor(s / 86400);
-  return d === 1 ? "yesterday" : d < 30 ? `${d} days ago` : new Date(ms).toLocaleDateString();
+// ---------- times and devices, in plain words ----------
+
+export function clock(ms) {
+  return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
+
+/** "Today", "Yesterday" or a date; the year only when it is not this one. */
+export function day(ms) {
+  const d = new Date(ms);
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  const year = d.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return d.toLocaleDateString([], { day: "numeric", month: "short", year });
+}
+
+export const when = (ms) => `${day(ms)}, ${clock(ms)}`;
+
+export function deviceLabel() {
+  const ua = navigator.userAgent;
+  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
+  const os = /iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
+  return `${browser}${os ? " on " + os : ""}`;
+}
+
+/** A plain name for the device in a label like "Safari on iOS", or "" when it says nothing useful. */
+export function deviceName(label) {
+  const os = / on (\w+)$/.exec(label || "")?.[1];
+  return { iOS: "iPhone or iPad", Android: "Android device", macOS: "Mac", Windows: "Windows PC", Linux: "Linux computer" }[os] || "";
+}
+
+export function thisDevice() {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "iPad";
+  return deviceName(deviceLabel()) || "device";
+}
+
+/** "Today, 6:40 PM, Mac" */
+export const whenWhere = (save) => [when(save.updatedAt), deviceName(save.deviceLabel)].filter(Boolean).join(", ");

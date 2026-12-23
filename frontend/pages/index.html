@@ -20,40 +20,34 @@
 </head>
 <body class="library-page">
   <a class="skip-link" href="#library">Skip to the shelves</a>
-  <header class="topbar">
+  <header class="top">
     <a class="wordmark" href="/" aria-label="Qikade home">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><path class="mark-body" d="M7 4h13l5 5v17a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V4z"/><rect class="mark-label" x="10" y="8" width="11" height="8.5" rx="1.2"/><path class="mark-grip" d="M11.5 21.5v3M14.5 21.5v3M17.5 21.5v3M20.5 21.5v3" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path class="mark-body" d="M7 4h13l5 5v17a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V4z"/><rect class="mark-label" x="10" y="8" width="11" height="8.5" rx="1.2"/><path class="mark-grip" d="M11.5 21.5v3M14.5 21.5v3M17.5 21.5v3M20.5 21.5v3" stroke-width="1.6" stroke-linecap="round"/></svg>
       <span>Qikade</span>
     </a>
-    <label class="search">
+    <label class="search" data-ic="search">
       <span class="sr-only">Search games</span>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       <input id="search" type="search" placeholder="Search the shelf" autocomplete="off" aria-keyshortcuts="/">
       <kbd aria-hidden="true">/</kbd>
     </label>
-    <div class="topbar-actions">
-      <button id="rescan" class="btn btn-ghost" hidden title="Rescan data/roms">Rescan</button>
-      <button id="open-settings" class="btn btn-ghost btn-icon" title="Settings" aria-label="Settings">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-      </button>
-      <span id="whoami" class="whoami"></span>
-      <button id="logout" class="btn btn-ghost">Sign out</button>
+    <!-- library.js adds search (phones), sort and view -->
+    <div id="top-actions" class="top-act">
+      <button type="button" id="account" class="ibtn" data-ic="user" aria-haspopup="dialog" aria-label="Account and settings" title="Account and settings"></button>
     </div>
   </header>
+  <nav id="jump" class="jump" aria-label="Jump to a shelf" hidden></nav>
 
-  <main id="library" class="shelves" aria-busy="true">
-    <section class="shelf skeleton" aria-hidden="true">
-      <div class="shelf-head"><span class="sk sk-title"></span></div>
-      <div class="shelf-row"><span class="sk-cart"></span><span class="sk-cart"></span><span class="sk-cart"></span><span class="sk-cart"></span><span class="sk-cart"></span><span class="sk-cart"></span></div>
-      <div class="plank"></div>
+  <main id="library" class="lib" aria-busy="true" tabindex="-1">
+    <p class="sr-only" role="status">Loading your shelf</p>
+    <section class="shelf" aria-hidden="true">
+      <div class="shelf-head"><span class="sk sk-plate"></span></div>
+      <div class="shelf-row"><span class="item"><span class="sk sk-cart"></span><span class="edge"></span></span><span class="item"><span class="sk sk-cart"></span><span class="edge"></span></span><span class="item"><span class="sk sk-cart"></span><span class="edge"></span></span><span class="item"><span class="sk sk-cart"></span><span class="edge"></span></span><span class="item"><span class="sk sk-cart"></span><span class="edge"></span></span></div>
     </section>
-    <section class="shelf skeleton" aria-hidden="true">
-      <div class="shelf-head"><span class="sk sk-title"></span></div>
-      <div class="shelf-row"><span class="sk-cart"></span><span class="sk-cart"></span><span class="sk-cart"></span><span class="sk-cart"></span></div>
-      <div class="plank"></div>
+    <section class="shelf" aria-hidden="true">
+      <div class="shelf-head"><span class="sk sk-plate"></span></div>
+      <div class="shelf-row"><span class="item"><span class="sk sk-cart"></span><span class="edge"></span></span><span class="item"><span class="sk sk-cart"></span><span class="edge"></span></span><span class="item"><span class="sk sk-cart"></span><span class="edge"></span></span><span class="item"><span class="sk sk-cart"></span><span class="edge"></span></span><span class="item"><span class="sk sk-cart"></span><span class="edge"></span></span><span class="item"><span class="sk sk-cart"></span><span class="edge"></span></span></div>
     </section>
   </main>
-  <div class="launch-flash" aria-hidden="true"></div>
   <script type="module" src="/js/library.js"></script>
 </body>
 </html>

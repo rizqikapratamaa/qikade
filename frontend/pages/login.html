@@ -19,47 +19,24 @@
   <link rel="stylesheet" href="/css/login.css">
 </head>
 <body class="login-page">
-  <div class="scene" aria-hidden="true">
-    <div class="scene-glow"></div>
-    <div class="scene-floor"></div>
-    <div class="scene-belt">
-      <span class="cart-body" data-shape="tall" style="--accent: var(--sys-gb)"></span>
-      <span class="cart-body" data-shape="wide" style="--accent: var(--sys-gba)"></span>
-      <span class="cart-body" data-shape="block" style="--accent: var(--sys-nes)"></span>
-      <span class="cart-body" data-shape="mini" style="--accent: var(--sys-nds)"></span>
-      <span class="cart-body" data-shape="round" style="--accent: var(--sys-snes)"></span>
-      <span class="cart-body" data-shape="slab" style="--accent: var(--sys-genesis)"></span>
-      <span class="cart-body" data-shape="tall" style="--accent: var(--sys-gbc)"></span>
-      <span class="cart-body" data-shape="wing" style="--accent: var(--sys-n64)"></span>
-      <span class="cart-body" data-shape="tall" style="--accent: var(--sys-gb)"></span>
-      <span class="cart-body" data-shape="wide" style="--accent: var(--sys-gba)"></span>
-      <span class="cart-body" data-shape="block" style="--accent: var(--sys-nes)"></span>
-      <span class="cart-body" data-shape="mini" style="--accent: var(--sys-nds)"></span>
-      <span class="cart-body" data-shape="round" style="--accent: var(--sys-snes)"></span>
-      <span class="cart-body" data-shape="slab" style="--accent: var(--sys-genesis)"></span>
-      <span class="cart-body" data-shape="tall" style="--accent: var(--sys-gbc)"></span>
-      <span class="cart-body" data-shape="wing" style="--accent: var(--sys-n64)"></span>
-    </div>
-    <div class="scene-shelf"></div>
-  </div>
-
-  <main class="login-card">
-    <h1 class="wordmark wordmark-lg">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><path class="mark-body" d="M7 4h13l5 5v17a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V4z"/><rect class="mark-label" x="10" y="8" width="11" height="8.5" rx="1.2"/><path class="mark-grip" d="M11.5 21.5v3M14.5 21.5v3M17.5 21.5v3M20.5 21.5v3" stroke-width="1.6" stroke-linecap="round"/></svg>
-      <span>Qikade</span>
-    </h1>
-    <p class="tagline">Your private shelf of cartridges.</p>
-    <form id="login-form" autocomplete="on">
+  <div class="belt-wall" aria-hidden="true"><div id="belt" class="belt"></div></div>
+  <main class="login-rig">
+    <div class="login-cart" aria-hidden="true"><span class="cart-body" data-shape="wide"></span></div>
+    <form id="login-form" class="console login-front" autocomplete="on">
+      <h1 class="wordmark">
+        <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path class="mark-body" d="M7 4h13l5 5v17a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V4z"/><rect class="mark-label" x="10" y="8" width="11" height="8.5" rx="1.2"/><path class="mark-grip" d="M11.5 21.5v3M14.5 21.5v3M17.5 21.5v3M20.5 21.5v3" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span>Qikade</span>
+      </h1>
       <label>Username
         <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="32" autofocus>
       </label>
       <label>Password
         <input name="password" type="password" autocomplete="current-password" required maxlength="1024">
       </label>
-      <button type="submit" class="btn btn-primary btn-power"><span class="power-led" aria-hidden="true"></span>Power on</button>
-      <p id="login-error" class="form-error" role="alert"></p>
+      <p id="login-error" class="err" role="alert"></p>
+      <button type="submit" class="btn power"><i class="led"></i><span id="login-word">Power on</span></button>
+      <p class="fine">Invite only. Ask the shelf owner for an account.</p>
     </form>
-    <p class="muted fine">Invite only. Ask the shelf owner for an account.</p>
   </main>
   <script type="module" src="/js/login.js"></script>
 </body>

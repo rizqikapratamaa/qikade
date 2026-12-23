@@ -1,93 +1,338 @@
-/* Generic cartridge silhouettes (original shapes, ADR-0019), shared by the login scene and the
- * library shelves. The outer element keeps focus rings and shadows; the inner .cart-body is
- * clipped to the silhouette. */
+/* Cartridges (original silhouettes, ADR-0019), the console they plug into, and the boot screen.
+ * Shared: the library draws the boot screen while the cartridge flies in, and the player page draws
+ * the same one, so the page change does not show. */
 
-.mark-body {
-  fill: var(--c-accent);
-}
-.mark-label {
-  fill: var(--c-text);
-}
-.mark-grip {
-  stroke: var(--c-bg);
-}
-
+/* ---------- cartridge ---------- */
 .cart-body {
   position: relative;
   display: block;
   height: 100%;
-  aspect-ratio: var(--ar, 0.9);
-  background:
-    linear-gradient(160deg, color-mix(in srgb, var(--accent, var(--sys-gba)) 82%, #fff 18%), color-mix(in srgb, var(--accent, var(--sys-gba)) 62%, #000 38%));
+  aspect-ratio: var(--ar);
   clip-path: var(--clip);
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.2) 0 3%, transparent 3% 97%, rgba(0, 0, 0, 0.22) 97%),
+    linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, #fff) 0 4%, var(--accent) 4%, color-mix(in srgb, var(--accent) 66%, #000));
 }
-/* Per shape: --ar is the silhouette, --cov the cover art's width / height (the label window takes
- * this shape so art is never cropped), --lab-t / --lab-h the window's top and height. */
-/* grip ridges near the bottom edge */
+/* the recess the label sits in, and the grip ridges */
+.cart-body::before {
+  content: "";
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  top: 8.5%;
+  bottom: 17%;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.2);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22);
+}
 .cart-body::after {
   content: "";
   position: absolute;
-  left: 18%;
-  right: 18%;
-  bottom: 6%;
+  left: 20%;
+  right: 20%;
+  bottom: 5%;
   height: 7%;
-  background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.28) 0 3px, transparent 3px 8px);
   border-radius: 2px;
+  background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.34) 0 3px, rgba(255, 255, 255, 0.1) 3px 4px, transparent 4px 9px);
 }
-
+/* --ar is the silhouette; --cov is the usual shape of a cover for it, until the picture has loaded. */
 .cart-body[data-shape="wide"] {
   --ar: 1.12;
   --cov: 1;
-  --lab-t: 14%;
-  --lab-h: 62%;
   --clip: polygon(7% 0, 93% 0, 100% 9%, 100% 100%, 0 100%, 0 9%);
 }
 .cart-body[data-shape="tall"] {
-  --ar: 0.8;
+  --ar: 0.84;
   --cov: 1;
-  --lab-t: 14%;
-  --lab-h: 60%;
-  --clip: polygon(0 0, 78% 0, 100% 14%, 100% 100%, 0 100%);
+  --clip: polygon(0 0, 80% 0, 100% 14%, 100% 100%, 0 100%);
 }
 .cart-body[data-shape="block"] {
-  --ar: 0.8;
+  --ar: 0.84;
   --cov: 0.72;
-  --lab-t: 14%;
-  --lab-h: 62%;
   --clip: polygon(0 4%, 22% 4%, 22% 0, 78% 0, 78% 4%, 100% 4%, 100% 100%, 0 100%);
 }
 .cart-body[data-shape="round"] {
   --ar: 1.04;
   --cov: 1.35;
-  --lab-t: 14%;
-  --lab-h: 60%;
-  --clip: inset(0 0 0 0 round 22% 22% 4% 4%);
+  --clip: inset(0 round 18% 18% 4% 4%);
 }
 .cart-body[data-shape="slab"] {
-  --ar: 0.76;
+  --ar: 0.8;
   --cov: 0.72;
-  --lab-t: 14%;
-  --lab-h: 62%;
   --clip: polygon(12% 0, 88% 0, 100% 7%, 100% 100%, 0 100%, 0 7%);
 }
 .cart-body[data-shape="mini"] {
   --ar: 0.94;
   --cov: 1.11;
-  --lab-t: 14%;
-  --lab-h: 60%;
   --clip: polygon(16% 0, 100% 0, 100% 100%, 0 100%, 0 16%);
 }
 .cart-body[data-shape="wing"] {
   --ar: 1.15;
   --cov: 1.43;
-  --lab-t: 14%;
-  --lab-h: 60%;
   --clip: polygon(0 0, 100% 0, 92% 100%, 8% 100%);
 }
 .cart-body[data-shape="disc"] {
   --ar: 1;
   --cov: 1;
-  --lab-t: 10%;
-  --lab-h: 74%;
-  --clip: inset(0 0 0 0 round 6%);
+  --clip: inset(0 round 6%);
+}
+.cart-label {
+  position: absolute;
+  z-index: 1;
+  left: 10%;
+  right: 10%;
+  top: 13%;
+  bottom: 21%;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-xs);
+  overflow: hidden;
+  background: var(--c-paper);
+  color: var(--c-paper-ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.cart-label .art {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  display: block;
+}
+.cart-title {
+  flex: none;
+  font: 700 13px / 1.15 var(--font-display);
+  padding: 6px 7px 0;
+  border-bottom: 7px solid var(--c-paper);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.cart-tag {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  font: 700 11px / 1 var(--font-display);
+  letter-spacing: 0.06em;
+  padding: 4px 6px 3px;
+  border-radius: var(--r-xs);
+  background: var(--c-paper-ink);
+  color: var(--c-paper);
+}
+/* Owner-supplied cover: the window takes the picture's own shape, so nothing is cropped. */
+.cart-label.has-cover {
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  top: 11%;
+  transform: translateX(-50%);
+  height: min(68%, calc(84% * var(--ar) / var(--cov)));
+  aspect-ratio: var(--cov);
+}
+.cart-label.has-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* ---------- console ---------- */
+.console {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c-shell) 88%, #fff), var(--c-shell) 7%, var(--c-shell-2));
+  color: var(--c-shell-ink);
+  border-radius: 12px 12px 20px 20px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 0 0 1px var(--c-shell-line), var(--sh-3);
+}
+.login-front::before,
+.rig-front::before {
+  content: "";
+  position: absolute;
+  left: 24%;
+  right: 24%;
+  top: -5px;
+  height: 11px;
+  border-radius: 6px;
+  background: linear-gradient(#0c0a10, var(--c-key));
+}
+.rig {
+  --rw: min(440px, 80vw, 74dvh);
+  position: relative;
+  width: var(--rw);
+  padding-top: calc(var(--rw) * 0.36);
+}
+.rig-cart {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: calc(var(--rw) * 0.48);
+  display: grid;
+  justify-content: center;
+}
+.rig-front {
+  position: relative;
+  z-index: 2;
+  display: block;
+  height: calc(var(--rw) * 0.36);
+  border-bottom: 6px solid var(--accent, var(--c-accent));
+}
+.rig-back {
+  position: absolute;
+  z-index: 0;
+  left: 22%;
+  right: 22%;
+  top: calc(var(--rw) * 0.36 - 9px);
+  height: 16px;
+  border-radius: 6px;
+  background: #07060a;
+}
+.rig-led {
+  position: absolute;
+  left: 7%;
+  top: 28%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--c-key-low);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+.rig-led.on {
+  background: var(--accent);
+  box-shadow: 0 0 10px 1px var(--accent);
+}
+.rig-vents {
+  position: absolute;
+  right: 7%;
+  top: 24%;
+  width: 22%;
+  height: 18%;
+  background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.45) 0 3px, transparent 3px 8px);
+  border-radius: 2px;
+}
+.meter {
+  position: absolute;
+  left: 7%;
+  right: 7%;
+  bottom: 20%;
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 4px;
+  padding: 5px;
+  border-radius: 5px;
+  background: #0c0a10;
+}
+.meter i {
+  height: 11px;
+  border-radius: 2px;
+  background: #3a3445;
+}
+.meter i.on {
+  background: var(--accent, var(--c-accent));
+}
+
+/* ---------- boot screen ---------- */
+.boot {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 36px;
+  padding: calc(env(safe-area-inset-top, 0px) + 56px) calc(env(safe-area-inset-right, 0px) + 20px) calc(env(safe-area-inset-bottom, 0px) + 20px) calc(env(safe-area-inset-left, 0px) + 20px);
+  overflow: auto;
+}
+.boot,
+.launch-wall {
+  background: linear-gradient(var(--c-wall-shade), var(--c-wall) 24%);
+}
+.boot-back {
+  position: absolute;
+  left: calc(env(safe-area-inset-left, 0px) + 12px);
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  z-index: 4;
+}
+.boot-info {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: var(--s-5);
+  min-height: 176px; /* the console does not jump when the text changes */
+  max-width: 440px;
+  text-align: center;
+}
+.boot-info h1 {
+  font-size: 30px;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+.boot-info p {
+  color: var(--c-text-2);
+}
+.boot-info p b {
+  color: var(--c-text);
+}
+.boot-info .acts {
+  justify-content: center;
+}
+.boot-shot {
+  width: 168px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 5px var(--c-shell), 0 0 0 6px var(--c-shell-line);
+}
+.boot.bad .rig-led {
+  background: var(--c-danger);
+  box-shadow: none;
+}
+.boot.bad .meter i {
+  background: #3a3445;
+}
+.boot.bad .boot-info p b {
+  color: var(--c-danger-text);
+}
+/* The launch: the same screen over the library, with a wall that fades in behind it. */
+.launch {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+}
+.launch-wall {
+  position: absolute;
+  inset: 0;
+}
+.launch .boot {
+  background: none;
+  overflow: visible;
+}
+
+@media (max-height: 500px) {
+  .cart-title {
+    font-size: 12px;
+    -webkit-line-clamp: 2;
+    padding: 4px 6px 0;
+    border-bottom-width: 5px;
+  }
+  .boot {
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    gap: 24px;
+    padding-top: 16px;
+  }
+  .rig {
+    --rw: min(300px, 38vw);
+  }
+  .boot-info {
+    justify-items: start;
+    text-align: left;
+    gap: 12px;
+  }
+  .boot-info h1 {
+    font-size: 24px;
+  }
+  .boot-info .acts {
+    justify-content: start;
+  }
+  .boot-shot {
+    width: 96px;
+    margin: 6px;
+  }
 }

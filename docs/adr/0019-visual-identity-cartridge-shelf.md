@@ -12,16 +12,27 @@ the CSP/COEP constraints (ADR-0007).
 
 ## Decision
 
-**Concept: the cartridge shelf.** Qikade is a private shelf of cartridges, and interactions feel
-physical.
+**Concept: shelf and shell.** Qikade is a private shelf of cartridges, and on a touch screen the game is
+played in a handheld shell (ADR-0021). Interactions feel physical. The design file with every screen is
+in `docs/design/shelf-and-shell/`; it is a reference, not served and not part of the image.
 
 - **Library:** each game is a generic cartridge drawn with CSS `clip-path` silhouettes
   (`frontend/css/carts.css`). Each system has an **invented silhouette and accent colour**:
   `wide` (GBA), `tall` (GB/GBC), `block` (NES), `round` (SNES), `slab` (MD), `mini` (DS), `wing`
-  (N64), `disc` (PS). The accents are the `--sys-*` tokens. A cream paper label carries a dark tag
-  chip, the title in the display font, and an accent stripe. Grip ridges are a repeating gradient.
-  Cartridges stand on a horizontally scrolling `.shelf-row` above a wooden `.plank`. The top shelf is
-  **"Continue"** (up to 8 most recently played); below it is one shelf per enabled system.
+  (N64), `disc` (PS). The accents are the `--sys-*` tokens. The label carries a dark tag chip, the
+  owner's cover or **printed label art**, and the title in the display font. The art is one of seven
+  original line drawings (sun, mountains, skyline, waves, rays, planet, stairs), picked and coloured by a
+  hash of the ROM id (`art.js: labelMarkup`), so a game has the same picture on every device. Nothing from
+  the user or the server is put into that SVG. Grip ridges are a repeating gradient.
+  Cartridges stand on a horizontally scrolling `.shelf-row` whose background is the shelf board. Its
+  front edge (`--edge-h`) carries each cartridge's caption: the title when cover art hides the label,
+  the day it was last played (`--c-shelf-ink`, AA on the wood in both themes), and a dots button. The top shelf is
+  **"Continue"** (up to 8 most recently played); if the newest has an `auto` state, it stands first as a small
+  screen with the picture of where you stopped (ADR-0014). Then **Favourites** (ADR-0023), then one shelf
+  per enabled system. A **jump row** under the header scrolls to a shelf. Games sort A to Z or by last
+  played. The **Stacks** view shows the same games as spines, for a long shelf.
+- **Turning a cartridge over** (the dots button, press and hold, or the right mouse button) shows its back:
+  size, last played, whether a save is in the cloud, pictures of up to 4 slots, Play and Favourites.
 - **System labels in the UI are neutral plain-text tags** (`GBA`, `GB`, `GBC`, `NES`, `SNES`, `MD`,
   `DS`, `N64`, `PS`) from `frontend/js/systems.js`. **No console logos, mascots, characters,
   commercial cover art, or manufacturer or brand names used as branding.** The backend
@@ -45,11 +56,12 @@ physical.
   `[data-theme="system"]` plus `prefers-color-scheme`. `settings.applyDocumentPrefs()` applies the
   choice at the top of each page module. There is no inline script (strict CSP), so a user who chose
   light may see one dark frame before the module runs. That is accepted.
-- **Login page** is the brand moment (motion in ADR-0020): a slow conveyor of cartridge silhouettes
-  on a shelf, a static perspective floor, a soft accent glow, and the wordmark. The sign-in button
-  reads "Power on" with a small LED.
-- **Empty state:** "The shelf is empty. Drop a ROM in `data/roms/<system>/` on the server." There is
-  also a no-results message for search.
+- **Login page** is the brand moment (motion in ADR-0020): the form is the front of a console, in front of
+  a shelf where cartridges with invented titles pass slowly on a belt. The sign-in button reads "Power on"
+  with a small LED.
+- **Bare-shelf messages** (`library.js: notice()`): an empty library says where to copy a game, a
+  search without results offers "Clear search", and an unreachable server says so with "Try now" while
+  it retries every 5 seconds. If the shelf is already on screen, a failed reload is only a toast.
 - **Skeleton shelves** are in the static HTML, sized like real shelves, so there is no layout shift.
 - **Toasts** (`frontend/js/toast.js`, a polite live region) replace ad-hoc status lines.
 - **Accessibility:** cartridges are links with a full `aria-label` (title, tag, save state, last
@@ -74,11 +86,15 @@ physical.
 - `frontend/css/tokens.css`, `base.css`, `carts.css`, `library.css`, `login.css`
 - `frontend/fonts/` (woff2 + OFL texts), `frontend/icons/`, `frontend/manifest.webmanifest`
 - `frontend/js/systems.js` (tags, shapes, native geometry, control sets), `library.js`, `toast.js`
+- `frontend/js/art.js` (icons, printed labels), `carts.js` (a cartridge), `ui.js` (buttons, sheets, tabs,
+  switches: the shared components), `login.js`
 - `frontend/pages/login.html`, `index.html` (inline SVG mark, skeleton markup)
 
 ## How to verify
 
-- `npm run test:e2e`: login renders, library renders, cartridges are focusable (ADR-0024).
+- `frontend/test/art.test.js`: a label depends only on its seed, and the seed never reaches the markup.
+- `npm run test:e2e`: login renders, library renders, cartridges are focusable, a cartridge turned over
+  (ADR-0024).
 - DevTools Network panel: every request is same-origin; fonts come from `/fonts/*.woff2`.
 - `grep -rniE "nintendo|sega|sony|playstation|game ?boy|genesis" frontend/pages frontend/js frontend/css`
   finds only the internal system id `genesis` in code, never in visible UI text.
@@ -92,3 +108,5 @@ physical.
 - 2026-12-07: **cover label follows the art's aspect ratio.** The covered label window is no longer a fixed box that cropped non-landscape art. Each shape in `carts.css` declares `--cov` (expected cover width/height), `--lab-t`, `--lab-h`, and its silhouette `--ar` was retuned; `library.css` sizes `.cart-label.has-cover` from them (`aspect-ratio: var(--cov)`, width capped at 84%), and `library.js` (`coverImg`) overwrites `--cov` with the image's real ratio on load, so any cover shows uncropped. Presentation only; no API change. `object-position: center 30%` removed.
 - 2026-12-07: **visible title under covered cartridges.** The label title is hidden behind the art, so covered carts now get a `.cart-caption` (two lines reserved, `aria-hidden`, shadow offset adjusted via `.has-caption`) printed below the cartridge. Uncovered carts are unchanged.
 - 2026-12-09: **EmulatorJS volume slider restyled.** `base.css` gives every `<input>` a 40px min-height, fill, border and padding, which turned EmulatorJS' volume range into a fat white pill. `player.css` now resets those on `#game .ejs_volume_parent input[type=range]` (6px pill track, `--c-accent` fill via `currentColor`, 16px thumb). Presentation only, no motion added.
+- 2026-12-24: **captions moved onto the shelf edge**, the first cartridge is no longer cut off by scroll snapping (`scroll-padding`), and the empty, no-results and offline pages share one design. The offline page replaces an endless skeleton. This supersedes the 2026-12-07 two-line caption under the cartridge (`.has-caption` is gone; the title is one line). The 2026-12-09 volume slider override is gone too (ADR-0012).
+- 2026-12-24 (shelf and shell): the "shelf and shell" design: new tokens and shared components, printed label art instead of a blank paper label, the Continue screen, Favourites, the jump row, sorting, Stacks, turning a cartridge over, and a new login page. The accent stripe on the label is gone. Shapes, accents, fonts and palette are unchanged.

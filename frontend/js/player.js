@@ -1,17 +1,21 @@
-// Player page: fetch the user's cloud SRAM, decide what to boot with, start EmulatorJS with that
-// save already in its virtual filesystem, then keep the SRAM and save states synced (ADR-0012,
-// ADR-0013, ADR-0014: unchanged by the revamp). Layout, fullscreen, HUD, touch controls and the DS
-// touch screen are delegated to layout.js, fullscreen.js, hud.js, controls.js and ds-touch.js.
+// Player page: fetch the user's cloud SRAM, decide what to boot with, load the game while the boot
+// screen shows how far it is, start EmulatorJS with that save already in its virtual filesystem, then
+// keep the SRAM and save states synced (ADR-0012, ADR-0013, ADR-0014). The boot screen, layout,
+// fullscreen, bar, touch controls, DS touch screen, state slots and pause panel are delegated to
+// boot.js, layout.js, fullscreen.js, hud.js, controls.js, ds-touch.js, states.js and pause.js.
 //
 // EmulatorJS 4.2.3 integration points used (all from its loader.js / emulator.js):
 //   EJS_player, EJS_core, EJS_gameUrl, EJS_pathtodata, EJS_biosUrl, EJS_gameName, EJS_Buttons,
-//   EJS_defaultOptions, EJS_startButtonName, EJS_ready, EJS_onGameStart, EJS_onSaveState,
-//   EJS_onLoadState, emulator.on("saveDatabaseLoaded" | "start-clicked"),
+//   EJS_defaultOptions, EJS_ready, EJS_onGameStart, EJS_onSaveState, EJS_onLoadState,
+//   emulator.on("saveDatabaseLoaded" | "start-clicked"), its ".ejs_start_button",
+//   emulator.downloadFile() and startGameError() (wrapped, see hookEmulator), emulator.storage.rom,
 //   gameManager.getSaveFilePath() / getSaveFile() / loadSaveFiles() / getState() / loadState() /
 //   restart() / simulateInput() / getVideoDimensions(), emulator.changeSettingOption(),
-//   emulator.pause() / play() / setVolume()
+//   emulator.pause() / play() / setVolume(), emulator.controls and keyMap
 
-import { getJson, request, el } from "./api.js";
+import { clock, deviceLabel, deviceName, el, getJson, request, thisDevice, when } from "./api.js";
+import { icon, fillIcons } from "./art.js";
+import { accent } from "./carts.js";
 import { SramSync } from "./sync.js";
 import * as settings from "./settings.js";
 import * as fullscreen from "./fullscreen.js";
@@ -21,77 +25,76 @@ import { systemUi } from "./systems.js";
 import { Controls } from "./controls.js";
 import { Hud } from "./hud.js";
 import { DsTouch, coreLayoutName, dsVideo, bottomScreenRect, CORE_DIMS } from "./ds-touch.js";
-import { powerOff, installViewTransitionGuards } from "./transitions.js";
-import { openSettings } from "./settings-panel.js";
+import { installViewTransitionGuards, launchedRom, powerOff, powerOn } from "./transitions.js";
+import { BootScreen, powerBtn } from "./boot.js";
+import { nextFree, StateSlots } from "./states.js";
+import { PausePanel } from "./pause.js";
+import { openManual } from "./manual.js";
+import { btn, iconBtn } from "./ui.js";
+import { toast } from "./toast.js";
 import "./zoom-guard.js";
 import { installAudioUnlock } from "./audio-unlock.js";
 
 settings.applyDocumentPrefs();
 installViewTransitionGuards();
-// The stage is named "game-stage" in CSS so the library's cartridge can morph into it. Drop the name
-// once the page has been revealed (Safari keeps named elements in special rendering paths).
-addEventListener("pagereveal", (e) => {
-  const drop = () => document.getElementById("stage")?.style.setProperty("view-transition-name", "none");
-  if (e.viewTransition) e.viewTransition.finished.then(drop, drop);
-  else drop();
-});
-setTimeout(() => document.getElementById("stage")?.style.setProperty("view-transition-name", "none"), 1500);
+fillIcons();
 
 const romId = decodeURIComponent(location.pathname.split("/").pop() || "");
-const stage = document.getElementById("stage");
-const game = document.getElementById("game");
-const chip = document.getElementById("sync-chip");
-const overlay = document.getElementById("boot-overlay");
-const overlayText = document.getElementById("boot-text");
-const menuBtn = document.getElementById("menu-button");
-const menu = document.getElementById("menu");
-const slotSelect = document.getElementById("slot");
-const dsOverlay = document.getElementById("ds-touch");
+const $ = (id) => document.getElementById(id);
+const stage = $("stage");
+const game = $("game");
+const chip = $("sync-chip");
+const ffBtn = $("hud-ff");
+const dsOverlay = $("ds-touch");
 const POLL_MS = 10_000;
+const SLOW_MS = 10_000; // loading for this long: say that it is still going, and why
+const PARK_MS = 20_000; // the most that saving your place may hold you up on the way out
 const isTouch = matchMedia("(pointer: coarse)").matches || (navigator.maxTouchPoints > 0 && !matchMedia("(pointer: fine)").matches);
 
 let rom;
 let emu = null; // window.EJS_emulator once ready
 const unlockAudio = installAudioUnlock(() => window.EJS_emulator);
 let sync;
+let slots; // StateSlots
+let saves = null; // the last known states by slot; null when they could not be fetched
 let started = false;
+let leaving = false;
 let autoEtag = null;
 let injectedPath = null;
 let initialSram = null;
+let initialSavedAt = null; // when that in-game save was made
 let controls = null;
 let pausedForBackground = false;
 let isDs = false;
 
-// ---------- status chip (LED) ----------
+const boot = new BootScreen({ exit: () => location.assign(`/?from=${encodeURIComponent(romId)}`) });
+$("boot-overlay").append(boot.node);
+
+// ---------- the sync light ----------
+
+const status = { state: "idle", icon: "", sentence: "", savedAt: null };
 
 function setChip(state, detail) {
+  const [word, ic, sentence] = {
+    idle: ["No save", "", "Save inside the game and it goes to the cloud by itself."],
+    synced: ["Saved", "check", "Your in-game save is in the cloud."],
+    saving: ["Saving", "cloud", "Sending your in-game save to the cloud."],
+    offline: ["Offline", "swap", "Your save is safe on this device. It uploads when you are back online."],
+    conflict: ["Two saves", "alert", "Two devices saved this game. Pick one to go on."],
+    error: ["Not saved", "alert", `The cloud refused this save. It is still on this device.${detail ? ` (${detail})` : ""}`],
+  }[state];
+  Object.assign(status, { state, icon: ic, sentence });
   chip.dataset.state = state;
-  const time = (ms) => new Date(ms || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const text =
-    {
-      idle: "No cloud save yet",
-      synced: `Synced ${time(detail)} ✓`,
-      saving: "Saving…",
-      offline: "Offline, will retry",
-      conflict: "Conflict",
-      error: detail || "Sync error",
-    }[state] || state;
-  chip.querySelector(".sync-text").textContent = text;
-  chip.title = state === "synced" ? "In-game save is stored on the server" : text;
+  chip.querySelector(".lamp").replaceChildren(...(ic ? [icon(ic)] : []));
+  chip.querySelector(".sync-text").textContent = word;
+  if (state === "synced") status.savedAt = detail || Date.now();
+  chip.dataset.time = state === "synced" ? clock(status.savedAt) : "";
+  chip.title = sentence;
+  panel?.update();
+  if (state === "conflict" || state === "error") hud.show();
 }
 
-function message(text) {
-  if (emu?.displayMessage) emu.displayMessage(text, 3000);
-}
-
-function deviceLabel() {
-  const ua = navigator.userAgent;
-  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
-  const os = /iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
-  return `${browser}${os ? " on " + os : ""}`;
-}
-
-// ---------- conflict dialog (behaviour unchanged, ADR-0013) ----------
+// ---------- two saves: the conflict dialog and the kept saves (ADR-0013, ADR-0026) ----------
 
 function download(bytes, name) {
   const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
@@ -102,35 +105,104 @@ function download(bytes, name) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-function resolveConflict({ local, server, preBoot }) {
-  const dialog = document.getElementById("conflict");
-  const fmt = (ms) => new Date(ms).toLocaleString();
-  document.getElementById("conflict-local").textContent = `This device: saved ${fmt(local.savedAt)}`;
-  document.getElementById("conflict-cloud").textContent = server
-    ? `Cloud: saved ${fmt(server.updatedAt)}${server.deviceLabel ? ` (${server.deviceLabel})` : ""}`
-    : "Cloud: no save (it was deleted on another device)";
-  document.getElementById("conflict-note").textContent = preBoot
-    ? "This device has a save that was never uploaded, and the cloud save changed since."
-    : "Another device saved this game while you were playing. The game is paused.";
-  if (emu && started) emu.pause();
-  const safe = (rom?.title || "save").replace(/[^A-Za-z0-9 ._-]/g, "_");
+function saveFileName(from) {
+  return `${(rom?.title || "save").replace(/[^A-Za-z0-9 ._-]/g, "_")} (${from}).sav`;
+}
+
+async function resolveConflict({ local, server, preBoot, keepOther }) {
+  if (started) {
+    panel?.close(); // one question at a time; `sync.conflict` keeps the game paused
+    // The game kept running until now: pick up an in-game save made since the upload was refused.
+    const now = readSram();
+    if (now) await sync.noteLocal(now);
+    local = sync.pending || local;
+    emu.pause();
+  }
+  const $ = (id) => document.getElementById(id);
+  const dialog = $("conflict");
+  const radios = [...dialog.querySelectorAll('input[name="save"]')];
+  const play = $("conflict-play");
+  const here = thisDevice();
+  const other = deviceName(server?.deviceLabel);
+  const who = !other ? "Another device" : other === here ? `Another ${other}` : `Your ${other}`;
+  const size = (bytes) => `${Math.max(1, Math.round(bytes.length / 1024))} KB`;
+
+  $("conflict-why").textContent = !server
+    ? "The cloud save was deleted on another device."
+    : preBoot
+      ? `This ${here} has a save that never reached the cloud. ${who} saved this game since.`
+      : `${who} saved this game while you were playing here. The game is paused.`;
+  $("conflict-device-name").textContent = `This ${here}`;
+  $("conflict-device-when").textContent = when(local.savedAt);
+  $("conflict-device-size").textContent = size(local.bytes);
+  $("conflict-cloud-name").textContent = other ? `Cloud, from ${other}` : "Cloud";
+  $("conflict-cloud-when").textContent = server ? when(server.updatedAt) : "No save";
+  $("conflict-cloud-size").textContent = server ? size(server.bytes) : "";
+  const newer = server && server.updatedAt > local.savedAt ? "cloud" : "device";
+  $("conflict-device-newer").hidden = !server || newer !== "device";
+  $("conflict-cloud-newer").hidden = newer !== "cloud";
+
+  const picked = () => radios.find((r) => r.checked).value;
+  const show = () => {
+    const cloud = picked() === "cloud";
+    play.textContent = cloud ? (server ? "Play the cloud save" : "Go on without it") : `Play this ${here}’s save`;
+    $("conflict-next").textContent = cloud
+      ? server
+        ? `The game ${preBoot ? "starts" : "restarts"} with this save.`
+        : preBoot
+          ? "The game starts without a save."
+          : "You go on right where you are. The cloud stays empty until your next in-game save."
+      : preBoot
+        ? "The game starts with this save."
+        : "You go on right where you are.";
+  };
+  for (const r of radios) {
+    r.checked = r.value === newer;
+    r.onchange = show;
+  }
+  show();
+
+  let downloaded = false;
+  $("conflict-both").onclick = () => {
+    downloaded = true;
+    download(local.bytes, saveFileName("this device"));
+    if (server) setTimeout(() => download(server.bytes, saveFileName("cloud")), 300);
+  };
   return new Promise((resolve) => {
-    const done = (choice) => {
+    let settled = false;
+    play.onclick = async () => {
+      play.disabled = true;
+      const choice = picked();
+      const kept = await keepOther(choice);
+      play.disabled = false;
+      if (!kept && !downloaded) {
+        $("conflict-next").textContent = "This browser can’t keep the other save. Choose “Download both” first, then play.";
+        return;
+      }
+      settled = true;
       dialog.close();
-      for (const b of buttons) b.onclick = null;
-      if (emu && started) emu.play();
+      if (started && !panel) emu.play();
       resolve(choice);
     };
-    const buttons = dialog.querySelectorAll("button");
-    dialog.querySelector('[data-choice="cloud"]').onclick = () => done("cloud");
-    dialog.querySelector('[data-choice="device"]').onclick = () => done("device");
-    dialog.querySelector('[data-choice="both"]').onclick = () => {
-      download(local.bytes, `${safe} (this device).sav`);
-      if (server) setTimeout(() => download(server.bytes, `${safe} (cloud).sav`), 300);
-    };
-    dialog.addEventListener("cancel", (e) => e.preventDefault(), { once: true }); // must choose
+    dialog.oncancel = (e) => e.preventDefault(); // must choose
+    // Browsers let a second Escape or Back through without a cancel event: open it again.
+    dialog.onclose = () => settled || dialog.showModal();
     dialog.showModal();
+    radios.find((r) => r.checked).focus();
   });
+}
+
+/** Keep the in-game save the game has now before something replaces it. */
+const keepCurrent = (bytes) => sync.keep({ bytes, savedAt: Date.now(), from: deviceLabel() });
+
+async function playKept(k) {
+  if (!started || sync.conflict) return;
+  const current = readSram();
+  if (current && !(await keepCurrent(current))) return toast("This browser can’t keep your current save, so nothing changed.", { tone: "bad" });
+  panel?.close();
+  loadSram(k.bytes);
+  toast("Playing the kept save. The game restarted.");
+  sync.noteLocal(k.bytes); // uploads like any other in-game save
 }
 
 // ---------- emulator save file plumbing (ADR-0012) ----------
@@ -192,19 +264,22 @@ function readSram() {
   }
 }
 
-async function applyCloud(bytes) {
+function loadSram(bytes) {
   const gm = emu.gameManager;
   writeFsFile(gm.FS, gm.getSaveFilePath(), bytes);
   gm.loadSaveFiles();
   gm.restart();
-  message("Loaded the cloud save. Game restarted.");
+}
+
+async function applyCloud(bytes) {
+  loadSram(bytes);
+  toast("Playing the cloud save. The game restarted.");
 }
 
 function onGameStart() {
   started = true;
   stage.classList.add("is-running");
-  overlay.remove(); // also stops the boot LED animation for good
-  document.getElementById("ios-hint")?.remove();
+  $("boot-overlay").remove();
   const gm = emu.gameManager;
   const actual = gm.getSaveFilePath();
   if (actual) {
@@ -241,98 +316,164 @@ function onGameStart() {
   }, POLL_MS);
   if (rom.autosaveStateSeconds > 0) setInterval(autosaveState, rom.autosaveStateSeconds * 1000);
   keepAwake(true);
-  if (controls) controls.root.hidden = false;
+  $("hud").hidden = false;
   relayout();
-  hud.show(true);
-  updateMenu();
+  powerOn(game).then(() => isDs && placeDsOverlay()); // measured mid-move, the overlay would be a dot
+  if (!isTouch) hud.show();
 }
 
-// ---------- save states (ADR-0014, unchanged) ----------
+// ---------- save states (ADR-0014) ----------
 
-async function listSaves() {
+async function refreshSaves() {
   try {
-    return (await getJson(`/api/saves/${rom.id}`)).saves;
+    saves = await slots.list();
+    autoEtag ??= saves.auto?.etag ?? null;
   } catch {
-    return [];
+    saves = null;
   }
 }
 
-function putState(slot, bytes, ifMatch) {
-  return request(`/api/saves/${rom.id}/state/${slot}`, {
-    method: "PUT",
-    headers: { "If-Match": ifMatch, "Content-Type": "application/octet-stream", "X-Device-Label": deviceLabel() },
-    body: bytes,
+const PICTURE_WIDTHS = [480, 320, 160]; // the server takes at most 512 KiB (ADR-0010)
+
+/** A small PNG of the current frame, or null. Call it inside an animation frame (see capture). */
+async function statePicture() {
+  try {
+    const { blob } = await emu.takeScreenshot("canvas", "png", 1);
+    const frame = await createImageBitmap(blob);
+    for (const width of PICTURE_WIDTHS) {
+      const scale = Math.min(1, width / frame.width);
+      const png = await toPng(Math.round(frame.width * scale), Math.round(frame.height * scale), (ctx, w, h) => ctx.drawImage(frame, 0, 0, w, h));
+      if (png && png.size <= 500 * 1024) return png;
+    }
+  } catch {
+    /* pictures are optional */
+  }
+  return null;
+}
+
+function toPng(width, height, draw) {
+  const canvas = el("canvas", { width, height });
+  draw(canvas.getContext("2d"), width, height);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+}
+
+const nextFrame = () => new Promise((r) => (requestAnimationFrame(r), setTimeout(r, 100)));
+
+let frozen = null; // { picture, url } of the moment the game was paused for the panel
+
+/** The machine's state and a picture of the same moment. */
+async function capture() {
+  const bytes = emu.gameManager.getState().slice();
+  if (frozen) return { bytes, picture: await frozen.picture };
+  await nextFrame(); // the canvas can only be read in the frame that drew it
+  return { bytes, picture: await statePicture() };
+}
+
+let saving = Promise.resolve(); // one save at a time: a second tap takes the next empty slot
+
+/** Save this moment. `slot` null: the next empty one. `replaces` is what the player saw in the slot. */
+function saveState(slot = null, replaces = null) {
+  if (!started) return;
+  let shot;
+  try {
+    shot = capture();
+  } catch {
+    return toast("The game can’t be saved right now. Try again in a moment.", { tone: "bad" });
+  }
+  saving = saving.then(async () => {
+    try {
+      const { bytes, picture } = await shot;
+      await refreshSaves();
+      if (!saves) throw new Error("offline");
+      const n = slot ?? nextFree(saves);
+      if (!n) return openPause("saves", true); // it never picks a slot to save over for you
+      const undo = await slots.save(n, bytes, picture, slot ? replaces : null);
+      await slotChanged(n, replaces ? `Slot ${n} replaced.` : `Saved to slot ${n}.`, undo);
+    } catch (err) {
+      console.warn("save state", err);
+      toast(replaces ? "That didn’t work, so the slot is unchanged." : "The state was not saved. Check your connection.", { tone: "bad" });
+    }
+  });
+  return saving;
+}
+
+async function removeState(slot) {
+  try {
+    await slotChanged(slot, `Slot ${slot} deleted.`, await slots.clear(slot));
+  } catch {
+    toast("The slot was not deleted. Check your connection.", { tone: "bad" });
+  }
+}
+
+async function slotChanged(slot, text, undo) {
+  await refreshSaves();
+  panel?.changed(slot);
+  toast(text, {
+    undo:
+      undo &&
+      (() =>
+        undo().then(
+          () => slotChanged(slot, "Undone."),
+          () => toast("Undo didn’t work. Check your connection.", { tone: "bad" }),
+        )),
   });
 }
 
-async function uploadState(slot, bytes) {
-  const current = (await listSaves()).find((s) => s.kind === "state" && s.slot === String(slot));
-  let res = await putState(slot, bytes, current?.etag ?? "*");
-  if (res.status === 412) res = await putState(slot, bytes, res.headers.get("ETag") ?? "*"); // explicit save: overwrite
-  return res;
+let undoLoad = null; // the state from before the last load
+
+/**
+ * Put a state into the running game. Some cores put the in-game save of that moment into the state
+ * (mGBA does not), and it would then sync. So when loading changes the in-game save, the one from
+ * before is kept (ADR-0026).
+ */
+async function applyState(bytes) {
+  const before = readSram();
+  emu.gameManager.loadState(bytes);
+  await new Promise((r) => setTimeout(r, 400)); // the core loads it in one of its next frames
+  const after = readSram();
+  if (!before || !after || before.every((b, i) => b === after[i])) return "";
+  return (await keepCurrent(before)) ? " It has another in-game save in it; the one you had is in Pause, Saves." : " It has another in-game save in it.";
 }
 
-async function saveStateToCloud(slot) {
-  if (!started) return;
-  let state;
-  try {
-    state = emu.gameManager.getState().slice();
-  } catch {
-    return message("Could not create a save state");
-  }
-  message(`Saving state to cloud (slot ${slot})…`);
-  try {
-    const res = await uploadState(slot, state);
-    if (!res.ok) return message(`Cloud state save failed (HTTP ${res.status})`);
-    message(`Saved state to cloud (slot ${slot})`);
-    uploadThumb(slot);
-    updateMenu();
-  } catch {
-    message("Offline: state was not saved to the cloud");
-  }
-}
-
-async function uploadThumb(slot) {
-  try {
-    const { blob } = await emu.takeScreenshot("canvas", "png", 1);
-    if (!blob || blob.type !== "image/png" || blob.size > 500 * 1024) return;
-    await request(`/api/saves/${rom.id}/state/${slot}/thumb`, { method: "PUT", headers: { "Content-Type": "image/png" }, body: blob });
-  } catch {
-    /* thumbnails are optional */
-  }
-}
-
-async function loadStateFromCloud(slot) {
+async function loadState(slot) {
   if (!started) return;
   try {
-    const res = await request(`/api/saves/${rom.id}/state/${slot}`);
-    if (res.status === 404) return message(slot === "auto" ? "No previous session saved yet" : `No cloud state in slot ${slot}`);
-    if (!res.ok) return message(`Could not load state (HTTP ${res.status})`);
-    emu.gameManager.loadState(new Uint8Array(await res.arrayBuffer()));
-    message(slot === "auto" ? "Resumed last session" : `Loaded state from cloud (slot ${slot})`);
+    const { bytes } = await slots.bytes(slot);
+    undoLoad = emu.gameManager.getState().slice();
+    panel?.close();
+    const note = await applyState(bytes);
+    toast(`${slot === "auto" ? "Back to your last session." : `Loaded slot ${slot}.`}${note}`, { undo: undoLastLoad });
   } catch {
-    message("Offline: could not load the cloud state");
+    toast("The state didn’t load. Check your connection.", { tone: "bad" });
   }
+}
+
+async function undoLastLoad() {
+  if (!undoLoad) return;
+  const bytes = undoLoad;
+  undoLoad = null;
+  panel?.close();
+  await applyState(bytes);
+  toast("Back to where you were.");
+}
+
+/** "auto" is where you stopped: written every minute, and on the way out. Last writer wins. */
+async function savePlace() {
+  const { bytes, picture } = await capture();
+  autoEtag = await slots.write("auto", bytes, picture, { etag: autoEtag });
 }
 
 let autosaving = false;
 async function autosaveState() {
-  if (!started || autosaving || emu.paused || document.hidden || sync.conflict) return;
+  if (!started || leaving || autosaving || emu.paused || document.hidden || sync.conflict) return;
   autosaving = true;
   try {
-    const state = emu.gameManager.getState().slice();
-    let res = await putState("auto", state, autoEtag ?? "*");
-    if (res.status === 412) res = await putState("auto", state, res.headers.get("ETag") ?? "*");
-    if (res.ok) autoEtag = res.headers.get("ETag");
+    await savePlace();
   } catch {
     /* offline: next tick */
   } finally {
     autosaving = false;
   }
-}
-
-function emuSlot() {
-  return String(emu?.getSettingValue?.("save-state-slot") || slotSelect.value || "1");
 }
 
 // ---------- layout ----------
@@ -343,14 +484,18 @@ function safeInsets() {
   return { top: px("padding-top"), right: px("padding-right"), bottom: px("padding-bottom"), left: px("padding-left") };
 }
 
-function dsLayoutChoice(landscape) {
+const isLandscape = () => stage.clientWidth >= stage.clientHeight;
+
+function dsLayoutChoice(landscape = isLandscape()) {
   const pref = settings.get("ds.layout");
   if (pref !== "auto") return pref;
-  return landscape ? "side" : "stacked";
+  return !landscape ? "stacked" : isTouch ? "bigBottom" : "side";
 }
 
 let dsCore = "Top/Bottom";
 let dsDims = CORE_DIMS["Top/Bottom"];
+
+const place = (node, r) => Object.assign(node.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
 
 function relayout() {
   if (!rom) return;
@@ -371,12 +516,8 @@ function relayout() {
       if (started) setCoreOption("melonds_screen_layout", core);
     }
     video = dsVideo(dsCore, dsDims);
-    // Keep the HUD corner off the touch screen when the touch screen reaches the top edge.
-    const touchAtTop = dsCore !== "Top/Bottom";
-    if (touchAtTop && !(isTouch && landscape)) reserveTop = 54;
-    document.getElementById("hud-layout").textContent = { stacked: "Stack", side: "Side", bigBottom: "Big" }[layout];
-    document.getElementById("hud-swap").hidden = layout === "bigBottom";
-    document.getElementById("hud-swap").setAttribute("aria-pressed", String(!!settings.get("ds.swap")));
+    // Keep the bar off the touch screen when the touch screen reaches the top edge.
+    if (!isTouch && dsCore !== "Top/Bottom") reserveTop = 66;
   }
   const l = computeStageLayout({
     stage: stageSize,
@@ -390,17 +531,26 @@ function relayout() {
     dpr: devicePixelRatio || 1,
   });
   const box = l.screen;
-  Object.assign(game.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
+  place(game, box);
   game.style.transform = l.stretch ? `translate(${l.stretch.area.x - box.x}px, ${l.stretch.area.y - box.y}px) scale(${l.stretch.sx}, ${l.stretch.sy})` : "";
-  controls?.place(l.controls);
-  const scaleBtn = document.getElementById("hud-scale");
-  scaleBtn.textContent = { fit: "Fit", integer: "1:1", stretch: "Fill" }[l.mode];
-  scaleBtn.setAttribute("aria-label", `Scaling: ${l.mode}`);
+  controls?.place(started ? l.controls : null);
+  $("well").hidden = !l.well || !started;
+  if (l.well) {
+    place($("well"), l.well);
+    const below = l.controls.below;
+    // Where the keys of the bar go, and how much of the picture the pause sheet leaves in view.
+    stage.style.setProperty("--keys-top", `${below?.y ?? 0}px`);
+    stage.style.setProperty("--grip", `${l.controls.left?.w ?? 0}px`);
+    document.documentElement.style.setProperty("--pause-top", `${Math.min(below?.y ?? 0, stageSize.h - 500)}px`);
+  }
+  stage.dataset.mode = l.controls?.mode ?? "bar";
+  stage.dataset.shell = settings.get("shell");
   game.scrollTo(0, 0);
   if (isDs) {
     observeCanvas();
     placeDsOverlay();
   }
+  redraw();
 }
 
 function placeDsOverlay() {
@@ -409,25 +559,44 @@ function placeDsOverlay() {
   const rect = canvas && started ? canvas.getBoundingClientRect() : game.getBoundingClientRect();
   const b = bottomScreenRect(rect, { core: dsCore, dims: dsDims });
   dsOverlay.hidden = !b || !started;
-  if (!b) return;
-  Object.assign(dsOverlay.style, { left: `${b.left - sr.left}px`, top: `${b.top - sr.top}px`, width: `${b.width}px`, height: `${b.height}px` });
+  if (b) place(dsOverlay, { x: b.left - sr.left, y: b.top - sr.top, w: b.width, h: b.height });
 }
 
-// ---------- fast-forward and upscaling (EmulatorJS "ff-ratio", "fastForward", "shader" settings) ----------
+/** While paused, a new size or filter only shows once the core draws: let it run for a moment. */
+let redrawTimer = 0;
+function redraw() {
+  if (!panel) return;
+  clearTimeout(redrawTimer);
+  redrawTimer = setTimeout(async () => {
+    if (!panel || sync.conflict || !emu.paused) return;
+    emu.play(true);
+    await nextFrame();
+    await nextFrame();
+    await nextFrame();
+    if (panel) emu.pause(true);
+  }, 120);
+}
+
+// ---------- fast-forward and filters (EmulatorJS "ff-ratio", "fastForward", "shader" settings) ----------
 
 function applySpeedAndVideo() {
   if (!started) return;
   setCoreOption("ff-ratio", String(settings.get("speed.ff")));
   setCoreOption("shader", String(settings.get("video.upscale")));
   stage.dataset.upscale = settings.get("video.upscale") === "disabled" ? "off" : "on";
+  redraw();
 }
+
+const fastForward = () => ffBtn.getAttribute("aria-pressed") === "true";
 
 function setFastForward(on) {
   if (!started) return;
   setCoreOption("fastForward", on ? "enabled" : "disabled");
-  const btn = document.getElementById("hud-ff");
-  btn.setAttribute("aria-pressed", String(on));
-  btn.title = on ? `Fast-forward ${Number(settings.get("speed.ff"))}× (on)` : `Fast-forward ${Number(settings.get("speed.ff"))}×`;
+  const rate = Number(settings.get("speed.ff"));
+  ffBtn.setAttribute("aria-pressed", String(on));
+  ffBtn.setAttribute("aria-label", `Fast-forward ${rate} times. Hold for a burst.`);
+  ffBtn.title = "Tap to keep it on, hold for a burst";
+  $("ff-rate").textContent = `${rate}×`;
 }
 
 function setCoreOption(name, value) {
@@ -484,115 +653,189 @@ function observeCanvas() {
 addEventListener("orientationchange", scheduleLayout);
 visualViewport?.addEventListener("resize", scheduleLayout);
 
-// ---------- HUD, menu, keyboard ----------
+// ---------- the bar, pause, keyboard ----------
 
 const hud = new Hud({
-  hud: document.getElementById("hud"),
-  handle: document.getElementById("hud-handle"),
+  hud: $("hud"),
   stage,
-  canHide: () => started && menu.hidden && !document.querySelector("dialog[open]"),
+  canHide: () => started && !isTouch && !document.querySelector("dialog[open]") && !["conflict", "error"].includes(status.state),
 });
 
-async function updateMenu() {
-  const slot = slotSelect.value;
-  document.getElementById("save-state").textContent = `Save state to cloud (slot ${slot})`;
-  document.getElementById("load-state").textContent = `Load state from cloud (slot ${slot})`;
-  document.getElementById("hud-save").title = `Save state to cloud (slot ${slot})`;
-  document.getElementById("hud-load").title = `Load state from cloud (slot ${slot})`;
-  const saves = await listSaves();
-  const s = saves.find((x) => x.kind === "state" && x.slot === slot);
-  document.getElementById("slot-info").textContent = s ? `Slot ${slot}: ${new Date(s.updatedAt).toLocaleString()}${s.deviceLabel ? ` · ${s.deviceLabel}` : ""}` : `Slot ${slot} is empty`;
-  const auto = saves.find((x) => x.kind === "state" && x.slot === "auto");
-  autoEtag ??= auto?.etag ?? null;
-  document.getElementById("resume").disabled = !auto || !started;
-  document.getElementById("save-state").disabled = !started;
-  document.getElementById("load-state").disabled = !s || !started;
+/** EmulatorJS only hears the keyboard while its own box has the focus. */
+const focusGame = () => emu?.elements.parent.focus({ preventScroll: true });
+
+let panel = null;
+let opening = false;
+
+async function openPause(tab = "saves", full = false) {
+  if (!started || leaving || opening || document.querySelector("dialog[open]")) return;
+  opening = true;
+  if (fastForward()) setFastForward(false);
+  controls?.releaseAll();
+  if (!emu.paused) {
+    await nextFrame();
+    const picture = statePicture();
+    emu.pause();
+    // Encoding takes a moment on a slow phone; the panel does not wait for it.
+    frozen = { picture, url: picture.then((p) => p && URL.createObjectURL(p)) };
+  }
+  opening = false;
+  if (sync.conflict) return resume();
+  const closing = (fn) => () => (panel?.close(), fn());
+  panel = new PausePanel(
+    {
+      rom,
+      touch: isTouch,
+      now: frozen?.url ?? Promise.resolve(null),
+      saves: () => saves,
+      refresh: refreshSaves,
+      picture: async (slot) => {
+        const blob = await slots.picture(slot);
+        return blob && URL.createObjectURL(blob);
+      },
+      status: () => status,
+      kept: () => sync.listKept(),
+      layout: () => dsLayoutChoice(),
+      keyFor: (id) => emu.keyMap?.[emu.controls?.[0]?.[id]?.value]?.replace(/^./, (c) => c.toUpperCase()),
+      act: {
+        save: saveState,
+        load: loadState,
+        remove: removeState,
+        undoLoad: undoLoad && undoLastLoad,
+        playKept,
+        downloadKept: (k) => download(k.bytes, saveFileName("kept")),
+        sync: syncNow,
+        download: () => {
+          const b = readSram();
+          if (b) download(b, saveFileName("this device"));
+          toast(b ? "Save file downloaded." : "There is no in-game save yet.", { tone: b ? "ok" : "bad" });
+        },
+        restart: closing(() => {
+          emu.gameManager.restart();
+          toast("The game restarted.");
+        }),
+        // EmulatorJS' own panels. Its menu bar is hidden, so these are the only way in (ADR-0012).
+        keys: closing(() => (emu.controlMenu.style.display = "")),
+        cheats: closing(() => (emu.cheatMenu.style.display = "")),
+        manual: openManual,
+        fullscreen: closing(() => fullscreen.toggle()),
+        exit: exitToShelf,
+        volume: () => ({ volume: emu.volume, muted: emu.muted }),
+        mute: (on) => {
+          emu.setVolume(on ? 0 : emu.volume || 0.5); // also sets emu.muted
+          emu.muted = on;
+        },
+        setVolume: (v) => {
+          emu.volume = v;
+          if (!emu.muted) emu.setVolume(v);
+        },
+      },
+    },
+    { tab, full, onclose: resume },
+  );
 }
 
-function toggleMenu(open = menu.hidden) {
-  menu.hidden = !open;
-  menuBtn.setAttribute("aria-expanded", String(open));
-  if (open) {
-    hud.show(false);
-    updateMenu();
-  } else hud.show(true);
+function resume() {
+  panel = null;
+  frozen?.url?.then((url) => url && URL.revokeObjectURL(url));
+  if (leaving) return; // the picture is still wanted for "auto", and the game stays paused
+  frozen = null;
+  if (!sync.conflict) emu.play();
+  focusGame();
+  if (!isTouch) hud.show();
 }
 
+function syncNow() {
+  const b = readSram();
+  if (b) sync.noteLocal(b).then(() => sync.kick());
+  toast(status.state === "offline" ? "Still offline. Your save is safe here." : b ? "Your in-game save goes to the cloud now." : "There is no in-game save yet.");
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** The in-game save first, then "auto", so "auto" is never older than the save it holds. */
+async function park() {
+  const b = readSram();
+  const place = rom.autosaveStateSeconds > 0 ? capture() : null;
+  if (b) await sync.noteLocal(b);
+  while (sync.pending && !sync.conflict && !["offline", "error"].includes(status.state)) await wait(100);
+  if (sync.conflict || !place) return;
+  const { bytes, picture } = await place;
+  autoEtag = await slots.write("auto", bytes, picture, { etag: autoEtag });
+}
+
+/** Back to the shelf: save your place, with a limit and a way out for slow connections. */
 async function exitToShelf() {
-  toggleMenu(false);
-  if (started && !sync.conflict) {
-    const b = readSram();
-    if (b) await sync.noteLocal(b);
+  if (leaving) return;
+  if (sync?.conflict) return;
+  leaving = true;
+  let frozenHere = null;
+  if (!emu.paused) {
+    await nextFrame();
+    frozenHere = { picture: statePicture() };
+    frozen = frozenHere;
+    emu.pause();
+  }
+  panel?.close();
+  const leave = btn("Leave anyway", () => {});
+  const note = el("div", { class: "park", role: "status" }, icon("save"), el("b", {}, "Saving your place"), el("span", {}, "One moment."), leave);
+  leave.hidden = true;
+  stage.append(note);
+  setTimeout(() => (leave.hidden = false), 2500);
+  await Promise.race([park().catch((err) => console.warn("saving your place", err)), new Promise((r) => leave.addEventListener("click", r)), wait(PARK_MS)]);
+  note.remove();
+  if (sync.conflict) {
+    // Another device saved meanwhile. The dialog is open; after it, the game goes on.
+    leaving = false;
+    frozen = null;
+    return;
   }
   if (fullscreen.isActive()) await fullscreen.exit();
-  await powerOff(stage);
+  await powerOff(game);
   location.assign(`/?from=${encodeURIComponent(romId)}`);
 }
 
-menuBtn.addEventListener("click", () => toggleMenu());
-document.addEventListener("pointerdown", (e) => {
-  if (!menu.hidden && !menu.contains(e.target) && !menuBtn.contains(e.target)) toggleMenu(false);
+if (isTouch) stage.classList.add("is-touch");
+$("menu-button").addEventListener("click", () => openPause());
+chip.addEventListener("click", () => openPause());
+$("hud-save").addEventListener("click", () => saveState());
+$("hud-fullscreen").addEventListener("click", () => fullscreen.toggle());
+// Clicked, not tabbed to: hand the keyboard back to the game.
+$("hud").addEventListener("click", (e) => e.detail > 0 && focusGame());
+
+// 2×: a tap keeps it on, holding it gives a burst.
+let burst = 0;
+let wasBurst = false;
+ffBtn.addEventListener("pointerdown", () => {
+  wasBurst = false;
+  clearTimeout(burst);
+  if (!fastForward()) burst = setTimeout(() => ((wasBurst = true), setFastForward(true)), 280);
 });
-slotSelect.value = String(settings.get("state.slot"));
-slotSelect.addEventListener("change", () => {
-  settings.set("state.slot", slotSelect.value);
-  try {
-    emu?.changeSettingOption?.("save-state-slot", slotSelect.value);
-  } catch {
-    /* settings menu not built yet */
-  }
-  updateMenu();
+for (const type of ["pointerup", "pointercancel"]) {
+  addEventListener(type, () => {
+    clearTimeout(burst);
+    if (wasBurst && fastForward()) setFastForward(false);
+  });
+}
+ffBtn.addEventListener("click", () => {
+  if (!wasBurst) setFastForward(!fastForward());
+  wasBurst = false;
 });
-const act = (id, fn) => document.getElementById(id).addEventListener("click", fn);
-act("save-state", () => (toggleMenu(false), saveStateToCloud(slotSelect.value)));
-act("load-state", () => (toggleMenu(false), loadStateFromCloud(slotSelect.value)));
-act("resume", () => (toggleMenu(false), loadStateFromCloud("auto")));
-act("hud-save", () => saveStateToCloud(slotSelect.value));
-act("hud-load", () => loadStateFromCloud(slotSelect.value));
-act("sync-now", () => {
-  if (started) {
-    const b = readSram();
-    if (b) sync.noteLocal(b);
-  }
-  sync.kick();
-  toggleMenu(false);
-});
-act("open-settings", () => (toggleMenu(false), openSettings()));
-act("exit", exitToShelf);
-act("exit-menu", exitToShelf);
-act("hud-fullscreen", () => fullscreen.toggle());
-act("hud-mute", () => {
-  if (!started) return;
-  const mute = !emu.muted;
-  emu.setVolume(mute ? 0 : emu.volume || 0.5);
-  emu.muted = mute;
-  document.getElementById("hud-mute").setAttribute("aria-pressed", String(mute));
-});
-act("hud-scale", () => {
-  const order = isDs ? ["fit", "integer"] : ["fit", "integer", "stretch"];
-  const cur = settings.get(`scaling.${rom.system}`);
-  settings.set(`scaling.${rom.system}`, order[(order.indexOf(cur) + 1) % order.length]);
-  relayout();
-});
-act("hud-layout", () => {
-  const landscape = stage.clientWidth >= stage.clientHeight;
-  const order = ["stacked", "side", "bigBottom"];
-  const cur = dsLayoutChoice(landscape);
-  settings.set("ds.layout", order[(order.indexOf(cur) + 1) % order.length]);
-});
-act("hud-swap", () => settings.set("ds.swap", !settings.get("ds.swap")));
-act("hud-ff", () => setFastForward(document.getElementById("hud-ff").getAttribute("aria-pressed") !== "true"));
+ffBtn.addEventListener("contextmenu", (e) => e.preventDefault());
+
 settings.subscribe("speed.ff", () => {
   applySpeedAndVideo();
-  setFastForward(document.getElementById("hud-ff").getAttribute("aria-pressed") === "true");
+  setFastForward(fastForward());
 });
 settings.subscribe("video.upscale", applySpeedAndVideo);
-for (const k of ["ds.layout", "ds.swap", "controls.size", "controls.leftHanded"]) settings.subscribe(k, scheduleLayout);
+settings.subscribe("*", (key) => {
+  if (/^(ds\.|scaling\.|controls\.|shell$)/.test(key)) scheduleLayout();
+});
 
-fullscreen.init(stage, { orientationFor: () => (isDs ? (dsCore === "Top/Bottom" || dsCore === "Bottom/Top" ? "portrait" : "landscape") : "landscape") });
+fullscreen.init(stage, { orientationFor: () => (isDs && (dsCore === "Top/Bottom" || dsCore === "Bottom/Top") ? "portrait" : "landscape") });
 fullscreen.on("change", (e) => {
-  const btn = document.getElementById("hud-fullscreen");
-  btn.setAttribute("aria-label", e.detail.active ? "Exit fullscreen" : "Enter fullscreen");
+  $("hud-fullscreen").title = e.detail.active ? "Leave full screen (F)" : "Full screen (F)";
+  $("hud-fullscreen").setAttribute("aria-pressed", String(e.detail.active));
   scheduleLayout();
 });
 
@@ -601,7 +844,7 @@ addEventListener("keydown", (e) => {
   if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
     fullscreen.toggle();
-  } else if (e.key === "Escape" && !menu.hidden) toggleMenu(false);
+  } else if (e.key === "Escape") openPause();
 });
 game.addEventListener("dblclick", () => {
   if (started && !isTouch) fullscreen.toggle();
@@ -622,7 +865,7 @@ document.addEventListener("visibilitychange", () => {
     }
   } else if (pausedForBackground) {
     pausedForBackground = false;
-    if (!sync.conflict) emu.play();
+    if (!sync.conflict && !panel && !leaving) emu.play();
   }
 });
 const unloadFlush = () => {
@@ -633,8 +876,8 @@ addEventListener("beforeunload", unloadFlush);
 
 // ---------- boot ----------
 
-function bootEmulator() {
-  overlayText.textContent = "Starting emulator…";
+/** Load EmulatorJS and build its page parts. It downloads the core and the game only once started. */
+function loadEmulator() {
   const defaults = { "virtual-gamepad": "disabled", lockMouse: "disabled" };
   if (isDs) {
     Object.assign(defaults, {
@@ -644,107 +887,254 @@ function bootEmulator() {
       melonds_hybrid_small_screen: "Top",
     });
   }
-  Object.assign(window, {
-    EJS_player: "#game",
-    EJS_core: rom.core,
-    EJS_gameUrl: rom.fileUrl,
-    EJS_gameName: rom.title,
-    EJS_pathtodata: rom.ejsPath, // versioned, immutable-cached EmulatorJS folder
-    EJS_biosUrl: rom.bios ? rom.bios.url : "",
-    EJS_color: getComputedStyle(document.documentElement).getPropertyValue("--c-accent").trim() || "#ff6a3d",
-    EJS_backgroundColor: "rgba(0, 0, 0, 0)", // the title card shows through until the game starts
-    EJS_threads: !!rom.threads,
-    EJS_language: "en-US",
-    EJS_disableAutoLang: false, // loader.js only skips auto language detection when this is exactly false
-    EJS_startButtonName: "Power on",
-    EJS_defaultOptions: defaults,
-    // No netplay (third-party server), no "exit emulation" (unmounts the save FS mid-session), and
-    // no EmulatorJS fullscreen button: fullscreen.js is the single fullscreen state machine.
-    EJS_Buttons: { netplay: false, exitEmulation: false, fullscreen: false },
-    EJS_ready() {
-      emu = window.EJS_emulator;
-      emu.on("saveDatabaseLoaded", onSaveDatabaseLoaded);
-      // The "Power on" click is a user gesture: the one moment we may enter fullscreen automatically.
-      emu.on("start-clicked", () => {
-        unlockAudio();
-        if (settings.get("autoFullscreen")) fullscreen.enter();
-      });
-      overlay.classList.add("is-ready"); // drops behind the game box; "Power on" sits on top
-      overlayText.textContent = "Press Power on";
-      relayout();
-    },
-    EJS_onGameStart: onGameStart,
-    EJS_onSaveState() {
-      saveStateToCloud(emuSlot());
-    },
-    EJS_onLoadState() {
-      loadStateFromCloud(emuSlot());
-    },
+  return new Promise((resolve, reject) => {
+    Object.assign(window, {
+      EJS_player: "#game",
+      EJS_core: rom.core,
+      EJS_gameUrl: rom.fileUrl,
+      EJS_gameName: rom.title,
+      EJS_pathtodata: rom.ejsPath, // versioned, immutable-cached EmulatorJS folder
+      EJS_biosUrl: rom.bios ? rom.bios.url : "",
+      EJS_color: getComputedStyle(document.documentElement).getPropertyValue("--c-accent").trim() || "#ff6a3d",
+      EJS_backgroundColor: "#000",
+      EJS_threads: !!rom.threads,
+      EJS_language: "en-US",
+      EJS_disableAutoLang: false, // loader.js only skips auto language detection when this is exactly false
+      EJS_defaultOptions: defaults,
+      // Every EmulatorJS menu button is off: Qikade's own panel has the ones worth keeping, netplay needs a
+      // third-party server, "exit emulation" unmounts the save FS mid-session, and "import save file"
+      // replaces the in-game save without asking. player.css hides the empty bar itself.
+      EJS_Buttons: Object.fromEntries(
+        ["playPause", "restart", "mute", "volumeSlider", "settings", "fullscreen", "saveState", "loadState", "gamepad", "cheat", "saveSavFiles", "loadSavFiles", "cacheManager", "exitEmulation", "netplay", "diskButton"].map((b) => [b, false]),
+      ),
+      EJS_ready: resolve,
+      EJS_onGameStart: onGameStart,
+      // EmulatorJS' own quick-save hotkeys end up in the cloud slots too.
+      EJS_onSaveState: () => saveState(),
+      EJS_onLoadState: () => openPause("saves"),
+    });
+    const s = document.createElement("script");
+    s.src = `${rom.ejsPath}loader.js`;
+    s.onerror = reject;
+    document.body.append(s);
   });
-  const s = document.createElement("script");
-  s.src = `${rom.ejsPath}loader.js`;
-  s.onerror = () => fail("EmulatorJS is missing on the server (run scripts/fetch-emulatorjs.sh).");
-  document.body.append(s);
 }
 
-function fail(text) {
-  overlay.hidden = false;
-  overlay.classList.add("error");
-  overlayText.textContent = text;
+let romBytes = null; // downloaded by preload(), handed to EmulatorJS once
+
+function hookEmulator() {
+  emu = window.EJS_emulator;
+  emu.on("saveDatabaseLoaded", onSaveDatabaseLoaded);
+  // The "Power on" click is a user gesture: the one moment we may enter fullscreen automatically.
+  emu.on("start-clicked", () => {
+    unlockAudio();
+    if (settings.get("autoFullscreen")) fullscreen.enter();
+  });
+  // EmulatorJS downloads the game after the start click. We already have it, so give it that. It asks
+  // with HEAD first, to see whether its own copy in IndexedDB is the same size (downloadRom).
+  const download = emu.downloadFile.bind(emu);
+  emu.downloadFile = (path, progress, notWithPath, opts) => {
+    const headers = { "content-length": String(rom.size) };
+    if (path !== rom.fileUrl) return download(path, progress, notWithPath, opts);
+    if (opts.method === "HEAD") return Promise.resolve({ data: "", headers });
+    const bytes = romBytes;
+    romBytes = null;
+    return bytes ? Promise.resolve({ data: bytes.buffer, headers }) : download(path, progress, notWithPath, opts);
+  };
+  const failed = emu.startGameError.bind(emu);
+  emu.startGameError = (message) => {
+    failed(message);
+    fail("The game didn’t start", `${message}. Your saves are safe.`, retryBtn(() => location.reload()));
+  };
+}
+
+/** Download a file, reporting the bytes so far. */
+async function fetchBytes(url, onBytes) {
+  const res = await fetch(url, { credentials: "same-origin" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const parts = [];
+  let loaded = 0;
+  for (const reader = res.body.getReader(); ; ) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    onBytes((loaded += value.length));
+  }
+  const bytes = new Uint8Array(loaded);
+  let at = 0;
+  for (const p of parts) {
+    bytes.set(p, at);
+    at += p.length;
+  }
+  return bytes;
+}
+
+/** The core's file name, worked out like downloadGameCore() in emulator.js does. */
+async function coreUrl() {
+  const core = emu.getCore();
+  const report = await fetch(`${rom.ejsPath}cores/reports/${core}.json`).then((r) => r.json()).catch(() => ({}));
+  const webgl2 = emu.supportsWebgl2 && (emu.requiresWebGL2(core) || (emu.webgl2Enabled ?? !!report.options?.defaultWebGL2));
+  const threads = typeof SharedArrayBuffer === "function" && rom.threads;
+  return `${rom.ejsPath}cores/${core}${threads ? "-thread" : ""}${webgl2 ? "" : "-legacy"}-wasm.data`;
+}
+
+/** Everything big, before "Power on": the game (unless EmulatorJS kept it) and the core. */
+async function preload() {
+  const total = rom.size;
+  const startedAt = Date.now();
+  let loaded = 0;
+  const show = () => boot.show(Date.now() - startedAt > SLOW_MS ? "slow" : "load", { loaded, total });
+  show();
+  const tick = setInterval(show, 1000); // "slow" must also show when nothing arrives at all
+  // Only a head start through the browser's cache: if it fails, EmulatorJS downloads the core itself.
+  const core = coreUrl().then((url) => fetchBytes(url, () => {})).catch(() => {});
+  try {
+    const kept = await emu.storage.rom.get(rom.fileUrl.split("/").pop()).catch(() => null);
+    if (kept?.["content-length"] !== String(total)) {
+      romBytes = await fetchBytes(rom.fileUrl, (n) => {
+        loaded = n;
+        show();
+      });
+    }
+    loaded = total;
+    show();
+    await core;
+  } finally {
+    clearInterval(tick);
+  }
+}
+
+const retryBtn = (fn) => btn("Try again", fn, { ic: "scan", cls: "pri" });
+
+function fail(title, text, ...actions) {
+  boot.show("broken", { title, text, actions });
+}
+
+/** Load, and say so when the server can't be reached. */
+async function loadGame() {
+  try {
+    if (!emu) {
+      await loadEmulator();
+      hookEmulator();
+    }
+    await preload();
+  } catch (err) {
+    console.warn("loading the game", err);
+    return boot.show("server", { actions: [retryBtn(loadGame)] });
+  }
+  await showReady();
+}
+
+/** Everything is here. Say what the game starts with, and offer to go on where you stopped. */
+async function showReady() {
+  relayout();
+  const local = initialSavedAt;
+  const auto = saves?.auto;
+  const power = (label, resumeAuto) => powerBtn(label, () => start(resumeAuto));
+  if (status.state === "offline") {
+    const text = initialSram ? `You can still play with the save on this device${local ? ` from ${when(local)}` : ""}. It uploads later.` : "You can still play. Saves stay on this device and upload later.";
+    boot.show("offline", { text, actions: [power("Power on", false)] });
+  } else if (auto && !(local > auto.updatedAt + 5000)) { // "Continue" would hide newer progress
+    const from = deviceName(auto.deviceLabel);
+    const picture = await slots.picture("auto");
+    boot.show("ready", {
+      text: `You stopped ${when(auto.updatedAt).replace("Today, ", "at ").replace("Yesterday, ", "yesterday at ")}${from ? ` on ${/^[AEIOU]/.test(from) ? "an" : "a"} ${from}` : ""}.`,
+      picture: picture && URL.createObjectURL(picture),
+      actions: [power("Continue", true), btn("Start at the title screen", () => start(false))],
+    });
+  } else {
+    const text = initialSram ? `Your in-game save${local ? ` from ${when(local)}` : ""} is in.` : rom.hasSram || auto ? "Have fun." : "First time on this shelf. Have fun.";
+    boot.show("ready", { text, actions: [power("Power on", false)] });
+  }
+  $("power").focus({ preventScroll: true });
+  if (isTouch && !settings.get("hint.manual")) {
+    settings.set("hint.manual", true);
+    openManual();
+  }
+}
+
+/** Inside the click: EmulatorJS' own (hidden) start button, so sound and full screen are allowed. */
+function start(resumeAuto) {
+  const state = resumeAuto && slots.bytes("auto");
+  state && state.catch(() => {}); // handled below, once the game runs
+  boot.show("start");
+  if (state) {
+    emu.on("start", async () => {
+      try {
+        const { bytes } = await state;
+        await wait(10); // as EmulatorJS does with its own EJS_loadStateURL
+        const note = await applyState(bytes);
+        if (note) toast(`Back where you stopped.${note}`);
+      } catch {
+        toast("Your last session didn’t load, so this is the title screen.", { tone: "bad" });
+      }
+    });
+  }
+  game.querySelector(".ejs_start_button").click();
 }
 
 function maybeShowIosHint() {
   const ios = /iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches;
   if (!ios || standalone || settings.get("hint.ios")) return;
-  const hint = document.getElementById("ios-hint");
-  hint.hidden = false;
-  document.getElementById("ios-hint-close").addEventListener("click", () => {
-    settings.set("hint.ios", true);
-    hint.hidden = true;
-  });
+  const hint = el(
+    "div",
+    { class: "ios" },
+    icon("share"),
+    el("p", {}, el("b", {}, "Want it full screen?"), " Tap Share, then Add to Home Screen, and open Qikade from there."),
+    iconBtn("Close", () => (settings.set("hint.ios", true), hint.remove()), "close"),
+  );
+  boot.node.append(hint);
+}
+
+function setRom(r) {
+  rom = r;
+  document.title = `${rom.title} · Qikade`;
+  stage.dataset.system = rom.system;
+  stage.style.cssText += accent(rom.system);
+  boot.setRom(rom);
 }
 
 async function main() {
-  if (!/^[0-9a-f]{40}$/.test(romId)) return fail("Unknown game.");
+  const known = launchedRom(romId);
+  if (known) boot.setRom(known); // no blank console while the server answers
+  const unknown = () => fail("This game isn’t on the shelf", "It was removed from the server, or its system is switched off.");
+  if (!/^[0-9a-f]{40}$/.test(romId)) return unknown();
   let me;
   try {
     [me, rom] = await Promise.all([getJson("/api/auth/me"), getJson(`/api/roms/${romId}`)]);
   } catch (err) {
-    return fail(err?.status === 404 ? "This game is not on the shelf (or its system is disabled)." : "Could not reach the server.");
+    if (err?.status === 404) return unknown();
+    return boot.show("server", { actions: [retryBtn(() => location.reload())] });
   }
-  document.title = `${rom.title} · Qikade`;
-  document.getElementById("game-title").textContent = rom.title;
-  document.getElementById("boot-title").textContent = rom.title;
-  stage.dataset.system = rom.system;
+  setRom(rom);
   isDs = rom.system === "nds";
   if (isDs) {
-    document.getElementById("hud-layout").hidden = false;
-    document.getElementById("hud-swap").hidden = false;
-    const landscape = stage.clientWidth >= stage.clientHeight;
-    const layout = dsLayoutChoice(landscape);
+    const layout = dsLayoutChoice();
     dsCore = coreLayoutName(layout, layout !== "bigBottom" && settings.get("ds.swap"));
     dsDims = CORE_DIMS[dsCore];
     new DsTouch({ overlay: dsOverlay, canvas: () => game.querySelector("canvas"), layout: () => ({ core: dsCore, dims: dsDims }) });
   }
   if (isTouch) {
     controls = new Controls({
-      root: document.getElementById("controls"),
+      root: $("controls"),
       system: rom.system,
       send: (id, value) => started && emu.gameManager.simulateInput(0, id, value),
     });
-    controls.root.hidden = true;
   }
   relayout();
   maybeShowIosHint();
   if (rom.biosRequired && !rom.bios) {
-    return fail(`This system needs a BIOS file in data/bios/${rom.system}/ on the server.`);
+    return fail("This game needs one more file", `The shelf owner has to add a system file to data/bios/${rom.system}/ on the server. Trying again won’t help yet.`);
   }
 
+  slots = new StateSlots({ romId: rom.id, deviceLabel: deviceLabel() });
   sync = new SramSync({ romId: rom.id, userId: me.id, deviceLabel: deviceLabel(), onStatus: setChip, resolveConflict, applyCloud });
-  overlayText.textContent = "Checking cloud save…";
+  const listed = refreshSaves();
   initialSram = await sync.prepare();
-  bootEmulator();
+  initialSavedAt = sync.pending?.savedAt ?? status.savedAt;
+  await listed;
+  await loadGame();
 }
 
 main();

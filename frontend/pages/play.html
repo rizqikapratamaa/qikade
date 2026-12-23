@@ -15,91 +15,54 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="/css/tokens.css">
   <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/carts.css">
   <link rel="stylesheet" href="/css/player.css">
 </head>
 <body class="player-page">
   <div id="stage" class="stage">
+    <div id="well" class="well" hidden></div>
     <div id="game"></div>
     <div id="ds-touch" class="ds-touch" hidden aria-label="Touch screen" role="application"></div>
     <div id="controls" class="controls" hidden aria-hidden="true"></div>
 
-    <div id="hud" class="hud" role="toolbar" aria-label="Game controls">
-      <button id="exit" class="hud-btn" title="Back to the shelf" aria-label="Back to the shelf">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M7.2 6.3a7.5 7.5 0 1 0 9.6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
-      </button>
-      <div id="sync-chip" class="sync-chip" data-state="idle" role="status" aria-live="polite"><span class="sync-led" aria-hidden="true"></span><span class="sync-text">…</span></div>
-      <button id="hud-save" class="hud-btn" title="Save state to cloud" aria-label="Save state to cloud">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 4v5h7V4M8 20v-6h8v6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-      </button>
-      <button id="hud-load" class="hud-btn" title="Load state from cloud" aria-label="Load state from cloud">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4 4v4.5h4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
-      <button id="hud-mute" class="hud-btn" title="Mute" aria-label="Mute" aria-pressed="false">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="mute-waves" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="mute-x" d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      </button>
-      <button id="hud-ff" class="hud-btn" title="Fast-forward" aria-label="Fast-forward" aria-pressed="false">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l8 6-8 6zM12 6l8 6-8 6z" fill="currentColor"/></svg>
-      </button>
-      <button id="hud-scale" class="hud-btn hud-text" title="Scaling" aria-label="Scaling: fit">Fit</button>
-      <button id="hud-layout" class="hud-btn hud-text" title="DS screen layout" aria-label="DS screen layout" hidden>Stack</button>
-      <button id="hud-swap" class="hud-btn" title="Swap DS screens" aria-label="Swap DS screens" aria-pressed="false" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v14M7 18l-3-3M7 18l3-3M17 20V6M17 6l-3 3M17 6l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
-      <button id="hud-fullscreen" class="hud-btn" title="Fullscreen (F)" aria-label="Enter fullscreen" aria-keyshortcuts="F">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fs-enter" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path class="fs-exit" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
-      <button id="menu-button" class="hud-btn" aria-haspopup="true" aria-expanded="false" aria-controls="menu" title="More" aria-label="More">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>
-      </button>
+    <!-- A bar over the picture with a mouse; keys on the shell on a touch screen (player.css). -->
+    <div id="hud" class="hud" role="toolbar" aria-label="Game" hidden>
+      <button type="button" id="sync-chip" class="chip" data-state="idle"><span class="lamp"></span><span class="sync-text" role="status">No save</span></button>
+      <button type="button" id="hud-save" class="syskey" data-ic="save" aria-label="Save state" title="Save to the next empty slot"><span>Save</span></button>
+      <button type="button" id="hud-ff" class="syskey" data-ic="ff" aria-pressed="false"><span id="ff-rate">2×</span></button>
+      <button type="button" id="hud-fullscreen" class="syskey" data-ic="full" aria-keyshortcuts="F"><span>Full screen</span></button>
+      <button type="button" id="menu-button" class="syskey" data-ic="pause" aria-haspopup="dialog" aria-keyshortcuts="Escape"><span>Pause</span></button>
     </div>
-    <button id="hud-handle" class="hud-handle" aria-label="Show game controls" aria-controls="hud" aria-expanded="true"><span></span></button>
-
-    <div id="boot-overlay" class="boot-overlay">
-      <div class="boot-card">
-        <span class="boot-led" aria-hidden="true"></span>
-        <p id="boot-title" class="boot-title"></p>
-        <p id="boot-text" class="boot-text">Loading…</p>
-      </div>
-    </div>
-    <div id="ios-hint" class="ios-hint" hidden>
-      <p><strong>Want the real fullscreen?</strong> Tap <span class="share-glyph" aria-label="Share">⬆︎</span> Share, then <strong>Add to Home Screen</strong>, and start Qikade from there.</p>
-      <button id="ios-hint-close" class="btn btn-ghost" type="button">Got it</button>
-    </div>
+    <!-- boot.js draws the boot screen here and player.js removes it when the game runs. -->
+    <div id="boot-overlay" class="boot-layer"></div>
   </div>
 
-  <nav id="menu" class="menu" hidden aria-label="Game menu">
-    <div id="game-title" class="menu-title"></div>
-    <label class="menu-row">Cloud slot
-      <select id="slot">
-        <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
-        <option>6</option><option>7</option><option>8</option><option>9</option>
-      </select>
-    </label>
-    <button id="save-state" class="menu-item">Save state to cloud (slot 1)</button>
-    <button id="load-state" class="menu-item">Load state from cloud (slot 1)</button>
-    <p id="slot-info" class="menu-note"></p>
-    <button id="resume" class="menu-item">Resume last session</button>
-    <hr>
-    <button id="sync-now" class="menu-item">Sync in-game save now</button>
-    <button id="open-settings" class="menu-item">Settings…</button>
-    <button id="exit-menu" class="menu-item">Back to the shelf</button>
-    <p class="menu-note">In-game saves sync automatically every few seconds.</p>
-  </nav>
-
-  <dialog id="conflict" class="dialog conflict">
-    <h2>Save conflict</h2>
-    <p><strong>Cloud save is newer / differs.</strong> Keep cloud, keep this device's, or download both.</p>
-    <p id="conflict-note" class="muted"></p>
-    <ul class="conflict-list">
-      <li id="conflict-local"></li>
-      <li id="conflict-cloud"></li>
-    </ul>
-    <div class="dialog-actions">
-      <button class="btn" data-choice="both">Download both</button>
-      <button class="btn" data-choice="device">Keep this device's</button>
-      <button class="btn btn-primary" data-choice="cloud">Keep cloud</button>
+  <dialog id="conflict" class="dialog sheet conflict" aria-labelledby="conflict-title" aria-describedby="conflict-text">
+    <h2 id="conflict-title">Two saves. Which one do you want to play?</h2>
+    <p id="conflict-text"><span id="conflict-why"></span> <b>You keep both:</b> the one you don’t pick stays on this device.</p>
+    <div class="versus" role="radiogroup" aria-labelledby="conflict-title">
+      <label class="memcard">
+        <input type="radio" name="save" value="device" class="sr-only">
+        <b id="conflict-device-name"></b>
+        <span id="conflict-device-when" class="at"></span>
+        <small id="conflict-device-size"></small>
+        <em id="conflict-device-newer" hidden>Newer</em>
+        <span class="tick" data-ic="check"></span>
+      </label>
+      <label class="memcard">
+        <input type="radio" name="save" value="cloud" class="sr-only">
+        <b id="conflict-cloud-name"></b>
+        <span id="conflict-cloud-when" class="at"></span>
+        <small id="conflict-cloud-size"></small>
+        <em id="conflict-cloud-newer" hidden>Newer</em>
+        <span class="tick" data-ic="check"></span>
+      </label>
     </div>
-    <p class="muted small-print">The version you replace on the server is kept as a backup there.</p>
+    <p id="conflict-next" class="fine" role="status"></p>
+    <div class="acts">
+      <button id="conflict-play" class="btn pri" type="button"></button>
+      <button id="conflict-both" class="btn" type="button">Download both</button>
+    </div>
   </dialog>
 
   <script type="module" src="/js/player.js"></script>

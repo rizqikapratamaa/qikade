@@ -182,7 +182,7 @@ With Docker: `cd deploy && docker compose -f docker-compose.dev.yml up`, then op
 (`~/infra/proxy`, ports 80/443, Docker network `web`). So the bundled `deploy/docker-compose.yml`
 (with its own Caddy) is **not** used there. The setup, following `~/infra/README.md`:
 
-- Source: `~/code/personal/qikade`, copied from the dev machine (there is no Git remote):
+- Source: `~/code/personal/qikade`, copied from the dev machine:
 
   ```bash
   git archive --format=tar HEAD | ssh personal-server 'mkdir -p ~/code/personal/qikade && tar -x -C ~/code/personal/qikade'

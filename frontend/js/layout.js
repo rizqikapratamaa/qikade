@@ -1,10 +1,13 @@
 // Pure layout math for the player stage (ADR-0021). No DOM access, so it is unit-testable.
 // Given the stage size, safe-area insets, the system's native video geometry and the scaling mode,
-// decide where the game screen goes and where the virtual controls go. Controls never cover a
-// DS screen; for other systems they may overlay the screen edges when space is tight.
+// decide where the game screen goes and where the virtual controls go. On touch the page is a
+// handheld: the screen sits in a well, the keys on the body around it. Controls never cover a DS
+// screen; for other systems they may overlay the screen edges when space is tight.
 
-export const SIDE_W = 176; // width of one control column at scale 1 (CSS px)
-export const BELOW_H = 236; // minimum controls height below the screen at scale 1
+export const SIDE_W = 150; // width of one control column at scale 1 (--grip-w in tokens.css)
+/** Height the keys need below the screen: the bar and shoulders, then D-pad and buttons, then Start. */
+const belowH = (ds, scale) => 94 + (ds ? 122 : 170) * scale + 60;
+const OVERLAY_BELOW = 0.68; // a picture lower than this share of the height gets the full width instead
 
 const round = (r) => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) });
 
@@ -46,7 +49,7 @@ export function fitVideo(area, video, mode, dpr = 1, alignY = "center") {
  * @param {boolean} p.touch           show virtual controls
  * @param {boolean} [p.ds]            DS: controls must never overlap the screens
  * @param {number} [p.controlScale]
- * @param {number} [p.reserveTop]     px to keep free at the top (HUD over a touch screen)
+ * @param {number} [p.reserveTop]     px to keep free at the top (the desktop bar over a touch screen)
  * @param {number} [p.dpr]
  */
 export function computeStageLayout(p) {
@@ -63,16 +66,18 @@ export function computeStageLayout(p) {
 
   if (!p.touch) {
     const { box, stretch } = fitVideo(avail, p.video, mode, dpr);
-    return { screen: round(box), stretch, controls: null, landscape, mode };
+    return { screen: round(box), stretch, controls: null, well: null, landscape, mode };
   }
 
   if (!landscape) {
-    const belowH = BELOW_H * s;
-    const area = { ...avail, h: Math.max(80, avail.h - belowH) };
+    const area = { ...avail, h: Math.max(80, avail.h - belowH(p.ds, s)) };
+    const natural = Math.min(area.h, area.w / p.video.dar);
+    if (mode === "stretch") area.h = Math.min(area.h, natural * 1.2); // a little taller, not a tower
     const { box, stretch } = fitVideo(area, p.video, mode, dpr, "start");
-    const top = box.y + box.h;
+    const top = stretch ? area.y + area.h : box.y + box.h;
     const below = { x: avail.x, y: top, w: avail.w, h: avail.y + avail.h - top };
-    return { screen: round(box), stretch, controls: { mode: "below", below: round(below) }, landscape, mode };
+    const well = { x: 0, y: 0, w: p.stage.w, h: top };
+    return { screen: round(box), stretch, controls: { mode: "below", below: round(below) }, well: round(well), landscape, mode };
   }
 
   const sideW = Math.min(SIDE_W * s, avail.w / 4);
@@ -81,10 +86,11 @@ export function computeStageLayout(p) {
   const middle = { x: avail.x + sideW, y: avail.y, w: avail.w - 2 * sideW, h: avail.h };
   let { box, stretch } = fitVideo(middle, p.video, mode, dpr);
   let controlsMode = "sides";
-  if (!p.ds && box.h < avail.h * 0.72) {
+  if (!p.ds && box.h < avail.h * OVERLAY_BELOW) {
     // Not enough room between the columns: use the full width and let the controls overlay the edges.
     ({ box, stretch } = fitVideo(avail, p.video, mode, dpr));
     controlsMode = "overlay";
   }
-  return { screen: round(box), stretch, controls: { mode: controlsMode, left: round(left), right: round(right) }, landscape, mode };
+  const well = { x: middle.x, y: 0, w: middle.w, h: p.stage.h };
+  return { screen: round(box), stretch, controls: { mode: controlsMode, left: round(left), right: round(right) }, well: round(well), landscape, mode };
 }

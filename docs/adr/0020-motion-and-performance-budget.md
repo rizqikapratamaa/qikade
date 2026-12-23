@@ -15,11 +15,14 @@ phone every dropped frame shows. Accessibility requires respecting reduced-motio
 
 - **On the player page, once a game is running:** no continuous animations, no `backdrop-filter`,
   no animated gradients or canvases, no `requestAnimationFrame` loop of ours, and no per-frame
-  layout reads. There are three exceptions, all one-shot or short-lived:
-  - showing or hiding the HUD is a single opacity transition;
-  - the sync LED pulses **only while the chip is in the `saving` state** (under a second);
-  - the boot LED animates **only before the game starts**: `onGameStart` removes the whole boot
-    overlay.
+  layout reads. There are two exceptions, both one-shot:
+  - showing or hiding the desktop bar is a single opacity transition;
+  - the picture opens from a line on power-on (`powerOn`, 220 ms). Toasts and the pause panel also slide in
+    once, at the player's own action.
+
+  The boot screen, with its LED and download meter, is removed by `onGameStart`. The sync light does not
+  pulse. Anything placed from the picture's position must be measured after `powerOn` has finished: the DS
+  touch layer once ended up 5×4 px because it was measured mid-move.
 
   Layout recalculation happens only on resize, orientation or setting changes (`ResizeObserver` and
   events, coalesced into one rAF).
@@ -37,25 +40,19 @@ phone every dropped frame shows. Accessibility requires respecting reduced-motio
   It runs once per page load, not on search.
 - **Hover/focus:** the cartridge lifts 14 px and tilts up to ±8° (pointer-driven); keyboard focus
   lifts without tilting. Press makes it shrink slightly. The shadow fades through opacity.
-- **Launch sequence (≈1.3 s, skippable by any key or pointer press):** a scrim fades in and a generic
-  top-loading console (an original shape, no brand marks, ADR-0019) rises from below the centre of the
-  screen. The cartridge is **cloned into a fixed `.launch-rig` layer** (the shelf row has
-  `overflow-x: auto`, which clips overflow on both axes, so animating the original got it cut off) and the
-  original is hidden with `visibility`. The clone flies from its shelf position to just above the
-  console's slot and scales up (≈510 ms), holds a beat, then drops into the slot (≈250 ms) and goes
-  behind the console's front panel, which is what makes it look inserted (28 % of it stays above the
-  slot). The insert sound plays at that moment, the console settles 4 px, the power LED takes the
-  system accent and a power-on flash (radial accent burst, 340 ms) covers the screen before navigation.
-  The console is sized from the viewport (≤ 460 px wide, ≤ 84 % of the height), so it also fits an
-  iPhone in landscape. At the moment of navigation the **flash element** gets
-  `view-transition-name: game-stage` and the player stage has the same name, so browsers with
-  **cross-document view transitions** (`@view-transition { navigation: auto; }`, in Chrome and Safari
-  18+) cross-fade the flash into the stage. Other browsers just navigate. It has finished, or been
-  skipped, before EmulatorJS loads. A back/forward cache restore removes the scrim, the rig and
-  `is-launching`.
-- **Exit:** the HUD power button flushes the SRAM (as before), leaves fullscreen, runs a 380 ms
-  CRT-style "power-off" collapse of the stage, and navigates to `/?from=<romId>`. The library then
-  scrolls that cartridge into view, plays a short "return to shelf" drop and focuses it.
+- **Launch sequence (620 ms, skippable by any key or pointer press):** a dark wall fades in over the library
+  and the boot screen (`boot.js`: a generic top-loading console, an original shape, no brand marks,
+  ADR-0019) rises. The cartridge is drawn again in a fixed `.launch` layer (the shelf row clips overflow, so
+  the original can't fly) and the original is hidden with `visibility`. It flies from its place on the
+  shelf to just above the slot, waits a beat and drops in, behind the console's front panel. The insert
+  sound plays then. The player page draws **the same boot screen in the same state**, from what the
+  library put in `sessionStorage["qikade:launch"]`, so the page change does not show. There is no flash.
+  A back/forward cache restore removes the layer.
+- **Power on:** the picture opens from a horizontal line, 220 ms.
+- **Exit:** after "Saving your place" (ADR-0014) the page leaves fullscreen, folds the picture to a line and a
+  dot (320 ms) and navigates to `/?from=<romId>`. The library scrolls that cartridge into view, plays a
+  short drop onto the shelf and focuses it.
+- **Login:** the belt moves with one 80 s linear `transform` loop.
 - **Cross-document view transitions need a shared browsing context group**, so every page sends
   COOP/COEP (ADR-0007 changelog).
 - **Micro-interactions:** buttons nudge down on press, toasts slide in and out, the menu and dialogs
@@ -64,21 +61,23 @@ phone every dropped frame shows. Accessibility requires respecting reduced-motio
 ### Reduced motion
 
 - `@media (prefers-reduced-motion: reduce)` and the settings override "Motion: Reduce" (applied as
-  `html[data-motion="reduce"]`) both shrink every animation and transition to ~1 ms with a single
-  iteration. Nothing loops, the login scene is static, and the skeleton does not pulse.
-- `launchCartridge()` navigates immediately, and `powerOff()` and `returnToShelf()` skip movement.
+  `html[data-motion="reduce"]`) both switch every animation and transition off (not "1 ms": a
+  transition that starts on a theme change could flash the old colours). Nothing loops, the login belt
+  stands still, and the skeleton does not pulse.
+- `launchCartridge()` navigates immediately, and `powerOn()`, `powerOff()` and `returnToShelf()` skip
+  movement.
 - Cross-document view transitions are disabled by the media query, and for the settings override by
   `pageswap`/`pagereveal` handlers calling `skipTransition()`.
 
 ## Consequences
 
-- The player module never animates. It calls `powerOff()` and nothing else from `transitions.js`.
-- An e2e test asserts `document.getAnimations()` has no running animations once the GBA test cart is
-  running (ADR-0024).
+- The player module never animates by itself. It calls `powerOn()` and `powerOff()` from `transitions.js`.
+- An e2e test asserts that `document.getAnimations()` ends up with no running animations while the GBA test
+  cart runs (ADR-0024).
 
 ## Where it lives
 
-`frontend/js/transitions.js`, `frontend/css/base.css` (view transitions, reduced motion),
+`frontend/js/transitions.js`, `boot.js`, `frontend/css/base.css` (view transitions, reduced motion),
 `library.css`, `login.css`, `player.css`, and `tokens.css` (durations and easings).
 
 ## How to verify
@@ -97,3 +96,4 @@ phone every dropped frame shows. Accessibility requires respecting reduced-motio
   clipped, and "inserted" into empty space. It is now cloned into a fixed layer and inserted into a
   generated console slot; the view-transition name moved from the cartridge body to `.launch-flash`.
   No new assets: the console is CSS only.
+- 2026-12-24 (shelf and shell): the launch is 620 ms instead of about 1.3 s and ends on the boot screen that the player page continues with; the power-on flash and the `game-stage` view-transition name are gone. The picture opens and folds as a line. The saving pulse on the light was removed.

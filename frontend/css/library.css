@@ -1,503 +1,611 @@
-/* Library: cartridges standing on shelves. */
+/* The library: a wall of shelves, or stacks. Cartridges themselves are in carts.css (ADR-0019). */
 
 .library-page {
-  min-height: 100dvh;
-  background:
-    radial-gradient(1200px 500px at 15% -10%, var(--c-accent-soft), transparent 60%),
-    var(--c-bg);
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  --pad-l: calc(env(safe-area-inset-left, 0px) + 24px);
+  --pad-r: calc(env(safe-area-inset-right, 0px) + 24px);
 }
 .skip-link {
-  position: absolute;
-  left: var(--s-2);
-  top: -60px;
+  position: fixed;
   z-index: var(--z-toast);
-  background: var(--c-accent);
-  color: var(--c-accent-ink);
-  padding: var(--s-2) var(--s-3);
+  left: 8px;
+  top: -60px;
+  padding: 10px 16px;
   border-radius: var(--r-md);
+  background: var(--c-paper);
+  color: var(--c-paper-ink);
 }
 .skip-link:focus {
-  top: var(--s-2);
+  top: 8px;
 }
 
-/* ---------- header ---------- */
-.topbar {
-  position: sticky;
-  top: 0;
-  z-index: var(--z-header);
+/* ---------- top bar ---------- */
+.top {
+  position: relative;
+  z-index: 3;
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--s-4);
-  padding: max(var(--s-3), env(safe-area-inset-top)) max(var(--s-6), env(safe-area-inset-right)) var(--s-3) max(var(--s-6), env(safe-area-inset-left));
-  background: color-mix(in srgb, var(--c-bg) 94%, transparent);
-  border-bottom: 1px solid var(--c-line);
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) var(--pad-r) 10px var(--pad-l);
+  background: var(--c-bg);
+}
+.top .wordmark {
+  min-height: var(--tap);
+}
+.top-act {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
 }
 .search {
   position: relative;
-  flex: 1;
-  max-width: 440px;
+  flex: 0 1 420px;
   display: flex;
   align-items: center;
 }
-.search svg {
+.search .ic {
   position: absolute;
   left: 12px;
-  width: 18px;
-  height: 18px;
   color: var(--c-muted);
   pointer-events: none;
 }
 .search input {
+  appearance: none;
   width: 100%;
-  padding-left: 38px;
-  padding-right: 36px;
+  height: var(--tap);
+  padding: 0 40px;
+  border: 1px solid var(--c-control);
+  border-radius: var(--r-pill);
+  background: var(--c-bg-2);
+  color: var(--c-text);
+  font: 400 var(--fs-input) / 1.2 var(--font-text);
+}
+.search input::placeholder {
+  color: var(--c-muted);
+  opacity: 1;
 }
 .search kbd {
   position: absolute;
-  right: 10px;
-  font: 600 var(--fs-xs) / 1 var(--font-mono);
+  right: 12px;
+  padding: 4px 7px;
+  border-radius: var(--r-xs);
+  background: var(--c-surface-2);
   color: var(--c-muted);
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-sm);
-  padding: 3px 6px;
+  font: 600 12px / 1 var(--font-text);
 }
-.topbar-actions {
-  margin-left: auto;
+.search input:not(:placeholder-shown) ~ kbd {
+  display: none;
+}
+.library-page .only-s {
+  display: none;
+}
+
+.jump {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  display: flex;
+  gap: var(--s-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 calc(var(--pad-r) - 4px) 6px calc(var(--pad-l) - 4px);
+  background: var(--c-bg);
+  box-shadow: 0 1px 0 var(--c-line);
+}
+.jump button {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: var(--s-1);
+  gap: 7px;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  font: 600 var(--fs-md) / 1 var(--font-display);
 }
-.whoami {
+.jump button:hover {
+  background: var(--c-surface);
+}
+.jump button:focus-visible {
+  outline-offset: -3px;
+}
+.jump i {
+  width: 10px;
+  height: 12px;
+  border-radius: 2px 5px 2px 2px;
+  background: var(--accent);
+}
+.jump .ic {
+  width: 16px;
+  height: 16px;
+  color: var(--c-accent-text);
+}
+.jump small {
+  font: 500 var(--fs-xs) / 1 var(--font-text);
   color: var(--c-muted);
-  font-size: var(--fs-sm);
-  padding: 0 var(--s-2);
 }
 
 /* ---------- shelves ---------- */
-.shelves {
-  padding: var(--s-4) 0 var(--s-12);
-  max-width: 1440px;
-  margin: 0 auto;
+.lib {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 40px);
+  outline: none;
+}
+.found {
+  padding: 16px var(--pad-r) 14px var(--pad-l);
+  color: var(--c-text-2);
+}
+.shelf,
+.stack {
+  position: relative;
+  content-visibility: auto; /* only shelves in view are laid out and painted */
+  background: linear-gradient(var(--c-wall-shade), var(--c-wall) 34px);
 }
 .shelf {
-  margin-top: var(--s-6);
-  --cart-h: 176px;
+  contain-intrinsic-size: auto 330px;
 }
 .shelf-head {
+  position: relative;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--s-3);
-  padding: 0 var(--s-6);
+  height: 58px;
+  padding: 6px var(--pad-r) 0 var(--pad-l);
 }
-.shelf-head h2 {
-  margin: 0;
-  font: 700 var(--fs-lg) / 1 var(--font-display);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+.plate {
+  padding: 8px 12px 7px;
+  border-radius: var(--r-xs);
+  background: var(--c-paper);
+  color: var(--c-paper-ink);
+  box-shadow: 0 0 0 2px var(--c-shelf-top), 0 2px 5px rgba(0, 0, 0, 0.3);
+  font-size: 16px;
+  line-height: 1;
 }
-.shelf-head .count {
-  color: var(--c-muted);
+.count {
+  color: var(--c-text-2);
   font-size: var(--fs-sm);
 }
-.shelf-continue .shelf-head h2 {
-  color: var(--c-accent);
+.arrows {
+  margin-left: auto;
+  display: flex;
 }
+@media (hover: none) {
+  .arrows {
+    display: none;
+  }
+}
+/* The wooden edge is the background of the row, so it runs the whole width under the scrolled games. */
 .shelf-row {
   display: flex;
-  align-items: flex-end;
-  gap: var(--s-6);
+  align-items: end;
+  gap: var(--s-5);
   overflow-x: auto;
+  scrollbar-width: none;
   overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;
-  padding: 34px var(--s-6) 0; /* head-room for the hover lift */
-  scrollbar-width: thin;
+  scroll-padding-inline: var(--pad-l);
+  padding: 16px var(--pad-r) 0 var(--pad-l);
+  background: linear-gradient(var(--c-shelf-top) 0 10px, var(--c-shelf-face) 10px calc(100% - 5px), var(--c-shelf-low) 0) no-repeat bottom / 100% var(--edge-h);
 }
-.plank {
-  height: 16px;
-  margin: 0 var(--s-4);
-  border-radius: 3px;
-  background: linear-gradient(var(--c-shelf-top) 0 5px, var(--c-shelf-face) 5px);
-  box-shadow: 0 12px 24px -8px rgba(0, 0, 0, 0.55);
-}
-
-/* ---------- a cartridge ---------- */
-.cart {
-  position: relative;
+.item {
   flex: none;
-  display: grid;
-  justify-items: center;
-  gap: var(--s-2);
-  scroll-snap-align: start;
-  text-decoration: none;
-  outline: none;
-  perspective: 700px;
-  padding-bottom: var(--s-2);
-  -webkit-tap-highlight-color: transparent;
-}
-.cart-tilt {
-  display: block;
-  height: var(--cart-h);
-  transform-style: preserve-3d;
-  transition: transform var(--d-med) var(--ease-spring);
-  will-change: transform;
-}
-.cart-shadow {
-  position: absolute;
-  left: 8%;
-  right: 8%;
-  bottom: 28px;
-  height: 18px;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.55);
-  filter: blur(8px);
-  opacity: 0.45;
-  transition: opacity var(--d-med);
-}
-.cart:hover .cart-tilt,
-.cart:focus-visible .cart-tilt {
-  transform: translateY(-14px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-}
-.cart:hover .cart-shadow,
-.cart:focus-visible .cart-shadow {
-  opacity: 0.2;
-}
-.cart:focus-visible .cart-body {
-  outline: none;
-}
-.cart:focus-visible .cart-tilt {
-  filter: drop-shadow(0 0 0 var(--c-focus)) drop-shadow(0 0 3px var(--c-focus));
-}
-.cart:active .cart-tilt {
-  transform: translateY(-6px) scale(0.98);
-}
-
-.cart-label {
-  position: absolute;
-  left: 13%;
-  right: 13%;
-  top: 14%;
-  bottom: 26%;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 9px 10px;
-  background: #f3ecdf;
-  color: #231c16;
-  border-radius: 6px;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
-  overflow: hidden;
+  scroll-snap-align: start;
 }
-.cart-label::before {
-  /* label stripe in the system accent */
+.bare .item,
+.bare-more .item {
+  flex: 1;
+}
+.cart {
+  position: relative;
+  z-index: 1;
+  display: block;
+  align-self: flex-start;
+  height: var(--cart-h);
+  margin-bottom: -7px;
+  perspective: 700px;
+  outline: none;
+}
+:is(.cart, .resume, .spine) {
+  -webkit-touch-callout: none; /* press and hold turns the cartridge over */
+  -webkit-user-select: none;
+  user-select: none;
+}
+.cart::after {
   content: "";
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 7px;
-  background: var(--accent);
+  z-index: -1;
+  left: 3%;
+  right: -3%;
+  bottom: -3px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.42);
+  filter: blur(3px);
 }
-/* Owner-supplied cover art (data/covers/, ADR-0019): the label window takes the art's own aspect
- * ratio (--cov; set from the image once it loads, shape default before) so nothing is cropped. */
-.cart-label.has-cover {
-  left: 50%;
-  right: auto;
-  top: var(--lab-t, 14%);
-  bottom: auto;
-  width: min(84%, calc(var(--lab-h, 60%) * var(--cov, 1.2) / var(--ar, 0.9)));
-  aspect-ratio: var(--cov, 1.2);
-  transform: translateX(-50%);
-  padding: 0;
-  background: #231c16;
-}
-.cart-cover {
-  position: absolute;
-  inset: 0;
-  width: 100%;
+.tilt {
+  position: relative;
+  display: block;
   height: 100%;
-  object-fit: cover;
+  transform-origin: 50% 100%;
+  transition: transform var(--d-med) var(--ease-spring);
 }
-.cart-label.has-cover::before {
-  z-index: 1; /* keep the accent stripe over the art */
+.cart:focus-visible .tilt {
+  transform: translateY(-12px);
+  filter: drop-shadow(0 0 1px var(--c-focus)) drop-shadow(0 0 2px var(--c-focus)) drop-shadow(0 0 2px var(--c-focus));
 }
-.cart-label.has-cover .cart-tag {
+@media (hover: hover) {
+  .cart:hover .tilt {
+    transform: translateY(-12px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  }
+}
+.cart:active .tilt {
+  transform: translateY(-4px) scale(0.98);
+}
+.is-launching {
+  visibility: hidden; /* it is in the air (transitions.js) */
+}
+.sticker {
   position: absolute;
-  top: 6px;
-  left: 6px;
-  z-index: 1;
+  z-index: 2;
+  right: -7px;
+  top: 14px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--c-accent);
+  color: var(--c-accent-ink);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  transform: rotate(12deg);
 }
-.cart-label.has-cover .cart-title {
-  /* the title is still in the link's aria-label; the art speaks for itself visually */
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
+.sticker .ic {
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
 }
-.cart-tag {
-  align-self: flex-start;
-  font: 700 10.5px / 1 var(--font-display);
-  letter-spacing: 0.12em;
-  padding: 3px 6px 2px;
-  border-radius: 3px;
-  background: #231c16;
-  color: #f3ecdf;
-}
-.cart-title {
-  font: 700 13.5px / 1.18 var(--font-display);
-  letter-spacing: 0.01em;
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  word-break: break-word;
-}
-.cart-body[data-shape="mini"] .cart-title,
-.cart-body[data-shape="tall"] .cart-title,
-.cart-body[data-shape="slab"] .cart-title {
-  font-size: 12px;
-  -webkit-line-clamp: 4;
-}
-/* Covered carts hide the label title behind the art, so the title is printed under the cartridge.
- * width:0 + min-width:100% keeps a long title from widening the cart; two lines are always
- * reserved so covered carts line up and the shadow offset below is constant. */
-.cart-caption {
-  --cap-h: 29px;
+.edge {
   width: 0;
   min-width: 100%;
-  min-height: var(--cap-h);
-  font: 600 12px / 14.4px var(--font-display);
-  text-align: center;
-  color: var(--c-text);
+  height: var(--edge-h);
+  padding-top: 11px;
+  display: flex;
+  align-items: center;
+  color: var(--c-shelf-ink);
+}
+.cap {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  font-size: var(--fs-xs);
+  line-height: 1.25;
+}
+.cap b {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  font: 600 13px / 1.2 var(--font-display);
 }
-.cart.has-caption .cart-shadow {
-  bottom: calc(28px + 29px + var(--s-2));
+.cap i {
+  font-style: normal;
+  color: var(--c-shelf-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.cart-meta {
+.edge .ibtn {
+  margin-right: -10px;
+}
+.edge .ibtn:hover {
+  background: rgba(0, 0, 0, 0.18);
+}
+.edge .ibtn:focus-visible {
+  outline-offset: -4px;
+}
+
+/* The little screen at the front of Continue shows where you stopped. */
+.resume {
+  position: relative;
+  z-index: 1;
+  display: block;
+  height: calc(var(--cart-h) + 6px);
+  aspect-ratio: 1.4;
+  margin-bottom: -8px;
+  padding: 10px 10px 14px;
+  border-radius: 14px 14px 8px 8px;
+  background: linear-gradient(var(--c-shell), var(--c-shell-2));
+  box-shadow: inset 0 0 0 1px var(--c-shell-line), 0 8px 12px -4px rgba(0, 0, 0, 0.45);
+  transition: transform var(--d-med) var(--ease-spring);
+}
+.resume::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 10px 10px 14px;
+  border-radius: 6px;
+  background: #000;
+}
+.resume img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.resume:hover {
+  transform: translateY(-3px);
+}
+.resume-go {
+  position: absolute;
+  left: 18px;
+  bottom: 22px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 18px;
-  max-width: 190px;
-  font-size: var(--fs-xs);
-  color: var(--c-text-2);
-  white-space: nowrap;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px 0 12px;
+  border-radius: var(--r-pill);
+  background: var(--c-accent);
+  color: var(--c-accent-ink);
+  font: 700 15px / 1 var(--font-display);
 }
-.led {
-  display: inline-flex;
+
+/* ---------- stacks: the same cartridges lying flat, for big shelves ---------- */
+.stack {
+  contain-intrinsic-size: auto 500px;
+  padding-bottom: var(--s-4);
+}
+.stack-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 5px 20px;
+  padding: 6px var(--pad-r) 0 var(--pad-l);
+}
+.spine-row {
+  display: flex;
   align-items: center;
-  gap: 5px;
+  min-width: 0;
 }
-.led::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--c-ok);
-  box-shadow: 0 0 6px var(--c-ok);
+.spine {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  padding: 6px 26px 6px 12px;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.24) 0 3px, transparent 3px calc(100% - 4px), rgba(0, 0, 0, 0.28) 0),
+    repeating-linear-gradient(90deg, transparent 0 3px, rgba(0, 0, 0, 0.3) 3px 5px) no-repeat right 8px center / 12px 22px,
+    var(--accent);
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
 }
-
-/* staggered entrance, once per page load */
-.shelves.is-entering .cart {
-  animation: cart-in var(--d-slow) var(--ease-out) both;
-  animation-delay: calc(min(var(--i, 0), 14) * 40ms);
+.spine[data-shape="round"] {
+  clip-path: inset(0 round 4px 14px 14px 4px);
 }
-@keyframes cart-in {
-  from {
-    opacity: 0;
-    transform: translateY(22px);
-  }
+.spine[data-shape="block"] {
+  clip-path: none;
 }
-.cart.is-returning .cart-tilt {
-  animation: cart-return 520ms var(--ease-spring) both;
+.spine-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 0 10px;
+  border-radius: var(--r-xs);
+  background: var(--c-paper);
+  color: var(--c-paper-ink);
 }
-@keyframes cart-return {
-  from {
-    opacity: 0;
-    transform: translateY(-60px) scale(1.12);
-  }
+.spine b {
+  flex: 1;
+  min-width: 0;
+  font: 700 14.5px / 1.2 var(--font-display);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-
-/* ---------- skeleton ---------- */
-.skeleton .sk,
-.skeleton .sk-cart {
-  display: block;
-  background: var(--c-surface);
-  border-radius: var(--r-md);
-  animation: sk-pulse 1.2s ease-in-out infinite alternate;
+.spine i {
+  font-style: normal;
+  font-size: var(--fs-xs);
+  color: #5a4d42;
 }
-.sk-title {
-  width: 120px;
-  height: 18px;
+.spine .ic {
+  width: 15px;
+  height: 15px;
+  fill: #c4401a;
+  stroke: #c4401a;
 }
-.sk-cart {
-  flex: none;
-  width: 150px;
-  height: var(--cart-h);
-  margin-bottom: 30px;
-}
-@keyframes sk-pulse {
-  to {
-    opacity: 0.5;
-  }
+.spine:focus-visible {
+  outline: 3px solid #1f5fd1; /* on the paper label, in both themes; clip-path hides one outside */
+  outline-offset: -3px;
 }
 
-/* ---------- empty / no results ---------- */
-.empty {
-  max-width: 520px;
-  margin: 12vh auto 0;
-  padding: 0 var(--s-6);
+/* ---------- bare shelves: a message, or still loading ---------- */
+.note {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 64px 24px 48px;
+  display: grid;
+  gap: var(--s-3);
+  justify-items: center;
   text-align: center;
   color: var(--c-text-2);
 }
-.empty .cart-body {
-  height: 130px;
-  margin: 0 auto var(--s-6);
-  opacity: 0.35;
-  --accent: var(--c-muted);
-}
-.empty h2 {
-  font: 700 var(--fs-xl) / 1.2 var(--font-display);
+.note h2 {
+  font-size: 26px;
   color: var(--c-text);
-  margin: 0 0 var(--s-2);
+  overflow-wrap: anywhere;
 }
-
-/* ---------- launch sequence ---------- */
-.launch-flash {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-overlay);
-  pointer-events: none;
-  background: radial-gradient(circle at 50% 50%, #fff7e8, var(--c-accent) 60%, transparent 100%);
-  opacity: 0;
+.bare-more .shelf-row {
+  padding-top: calc(var(--cart-h) + 60px);
 }
-.launch-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: calc(var(--z-overlay) - 2);
-  background: var(--c-bg);
-  opacity: 0;
-  pointer-events: none;
-}
-.cart.is-launching .cart-tilt,
-.cart.is-launching .cart-shadow {
-  visibility: hidden; /* the clone in .launch-rig is what flies */
-}
-
-/* The console the cartridge is inserted into: an original top-loader, no brand marks (ADR-0019).
- * Layers, back to front: slot interior, the cartridge, the front panel, the slot lip. The cartridge
- * going behind the front panel is what makes it look inserted. */
-.launch-rig {
-  position: fixed;
-  z-index: calc(var(--z-overlay) - 1);
-  pointer-events: none;
-}
-.rig-back {
-  position: absolute;
-  top: -7px;
-  left: 50%;
-  width: var(--slot-w);
-  height: 14px;
-  transform: translateX(-50%);
-  border-radius: 5px;
-  background: #07060a;
-}
-.rig-cart {
-  position: absolute;
+.sk {
   display: block;
-  will-change: transform;
+  background: var(--c-surface-2);
 }
-.rig-front {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  border-radius: 12px 12px 18px 18px;
-  background: linear-gradient(180deg, #34303f, #1d1a24 70%, #16131c);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 26px 44px -10px rgba(0, 0, 0, 0.7);
+.sk-plate {
+  width: 74px;
+  height: 31px;
+  border-radius: var(--r-xs);
 }
-.rig-lip {
-  position: absolute;
-  top: -6px;
-  left: 50%;
-  width: calc(var(--slot-w) + 14px);
-  height: 12px;
-  transform: translateX(-50%);
-  border-radius: 6px;
-  background: linear-gradient(#0c0a10, #1d1a24);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1);
+.sk-cart {
+  width: 160px;
+  height: var(--cart-h);
+  margin-bottom: -7px;
+  border-radius: 10px 10px 2px 2px;
+  animation: sk 1.2s ease-in-out infinite alternate;
 }
-.rig-led {
-  position: absolute;
-  left: 7%;
-  bottom: 22%;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #3a3544;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5);
-}
-.rig-led.on {
-  background: var(--accent);
-  box-shadow: 0 0 10px 2px var(--accent);
-}
-.rig-vents {
-  position: absolute;
-  right: 7%;
-  bottom: 18%;
-  width: 26%;
-  height: 22%;
-  background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.55) 0 3px, transparent 3px 8px);
-  border-radius: 2px;
-}
-.rig-buttons {
-  position: absolute;
-  left: 7%;
-  top: 26%;
-  width: 32px;
-  height: 11px;
-  background: radial-gradient(circle at 5.5px 5.5px, #4a4557 5px, transparent 5.5px), radial-gradient(circle at 26.5px 5.5px, #4a4557 5px, transparent 5.5px);
-}
-.rig-stripe {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 6px;
-  background: var(--accent);
-  opacity: 0.85;
+@keyframes sk {
+  to {
+    opacity: 0.55;
+  }
 }
 
-@media (max-width: 640px) {
-  .topbar {
+/* ---------- a cartridge turned over, and the account menu ---------- */
+.turn[open] {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--s-5);
+  align-items: center;
+}
+.turn-cart {
+  height: 170px;
+}
+.turn-t {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  color: var(--c-text-2);
+}
+.turn-t h2 {
+  color: var(--c-text);
+  overflow-wrap: anywhere;
+}
+.turn .acts {
+  grid-column: 1 / -1;
+}
+.ok {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--c-ok);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+}
+.mini {
+  display: flex;
+  gap: 6px;
+}
+.mini img {
+  flex: 1;
+  min-width: 0;
+  max-width: 25%;
+  aspect-ratio: 1.5;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.menu {
+  position: fixed;
+  inset: calc(env(safe-area-inset-top, 0px) + 60px) calc(var(--pad-r) - 4px) auto auto;
+  width: 264px;
+  margin: 0;
+  padding: 6px;
+  border-radius: var(--r-lg);
+}
+.menu::backdrop {
+  background: none;
+}
+.who {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  color: var(--c-text-2);
+}
+
+/* ---------- sizes ---------- */
+@media (max-width: 720px) {
+  .library-page {
+    --pad-l: calc(env(safe-area-inset-left, 0px) + 16px);
+    --pad-r: calc(env(safe-area-inset-right, 0px) + 16px);
+    --cart-h: 150px;
+  }
+  .cart-title {
+    font-size: 12px;
+    -webkit-line-clamp: 2;
+  }
+  .top {
+    gap: 8px;
     flex-wrap: wrap;
-    gap: var(--s-2);
-    padding-left: max(var(--s-4), env(safe-area-inset-left));
-    padding-right: max(var(--s-4), env(safe-area-inset-right));
   }
-  .search {
-    order: 3;
-    flex-basis: 100%;
-    max-width: none;
-  }
-  .search kbd,
-  .whoami {
+  .sort {
     display: none;
   }
-  .shelf {
-    --cart-h: 146px;
+  .library-page .ibtn.only-s {
+    display: grid;
   }
-  .shelf-head,
-  .shelf-row {
-    padding-left: var(--s-4);
-    padding-right: var(--s-4);
+  .library-page .menu .only-s {
+    display: flex;
+  }
+  .search {
+    display: none;
+    order: 3;
+    flex: 1 1 100%;
+  }
+  .search.is-open {
+    display: flex;
+  }
+  .search kbd {
+    display: none;
+  }
+  .jump {
+    padding-inline: calc(var(--pad-l) - 8px) calc(var(--pad-r) - 8px);
   }
   .shelf-row {
-    gap: var(--s-4);
+    gap: 14px;
+  }
+  .turn-cart {
+    height: 130px;
+  }
+  .turn .acts .btn {
+    flex: 1;
+  }
+  .turn .acts .btn:first-child {
+    flex: 1 1 100%;
+  }
+  .edge .ibtn {
+    margin-right: -14px;
+  }
+}
+@media (max-height: 500px) {
+  .library-page {
+    --cart-h: 128px;
+  }
+  .top {
+    padding-block: calc(env(safe-area-inset-top, 0px) + 4px) 4px;
+  }
+  .search {
+    flex-basis: 260px;
+  }
+  .shelf-head {
+    height: 50px;
+  }
+  .shelf-row {
+    padding-top: 8px;
+  }
+  .note {
+    padding: 26px 24px 22px;
+  }
+  .jump {
+    padding-bottom: 0;
+  }
+  .turn-cart {
+    height: 120px;
   }
 }

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Qikade prototype</title>
+<meta name="claude:search" content="A clickable prototype of a private retro game shelf. Sign in, pick a cartridge, play a tiny stand-in game, save and load states, resolve a save conflict and exit.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/q.css">
+<style>
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
+#app { position: fixed; inset: 0; --st: env(safe-area-inset-top, 0px); --sr: env(safe-area-inset-right, 0px); --sb: env(safe-area-inset-bottom, 0px); --sl: env(safe-area-inset-left, 0px); }
+#probe { position: fixed; visibility: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+</style>
+</head>
+<body>
+<div id="probe"></div>
+<div id="app"></div>
+<script type="module" src="js/prototype.js"></script>
+</body>
+</html>

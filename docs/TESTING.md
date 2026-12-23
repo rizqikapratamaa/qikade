@@ -4,7 +4,7 @@
 
 ```bash
 npm install
-npm test                                  # backend + frontend unit tests (55)
+npm test                                  # backend + frontend unit tests
 npx playwright install chromium webkit    # once
 npm run test:e2e                          # Playwright: desktop, iPhone-sized WebKit, Pixel-sized Chromium
 ```
@@ -16,17 +16,22 @@ npm run test:e2e                          # Playwright: desktop, iPhone-sized We
   round trip through `dsTouchToClient` on portrait and landscape containers, values measured in the
   browser, and the DPR compensation (`coreClientPoint`).
 - `layout.test.js`: fit, integer and stretch scaling, safe-area insets, controls below in portrait or
-  beside in landscape (never over DS screens), the overlay fallback, DS never stretching, and HUD
+  beside in landscape (never over DS screens), the overlay fallback, DS never stretching, and
   `reserveTop`.
+- `states.test.js`: the next empty slot, Undo of save, replace and delete, and nothing overwritten when the
+  old state can't be fetched. `sync.test.js`: kept saves. `art.test.js`: printed labels.
+  `zoom-guard.test.js`: double-tap zoom.
 
 ### End-to-end (`e2e/app.spec.js`, ADR-0024)
 
-The login page and scene removal; the library and keyboard focus; the player route with no console
+The login page and a wrong password; the library and keyboard focus; the player route with no console
 errors, the stage filling the viewport, the safe-area variables and `crossOriginIsolated`; the
 fullscreen toggle and `F` key; reduced motion skipping the launch and full motion running it; the
-**GBA test cart's in-game save syncing after the revamp**, with no running animations during play;
+**GBA test cart's in-game save syncing**, with no running animations during play; **two saves** and the
+kept one; **slots with Undo**; **back to the shelf and Continue**; the **phone keys**; favourites; a server
+that is away, for the shelf and for one game;
 **DS touch** (desktop mouse, and Pixel touch through CDP) landing on the right DS pixel; and **DS
-multi-touch** (D-pad held plus a screen tap). Latest run: 23 passed, 7 skipped by design.
+multi-touch** (D-pad held plus a screen tap).
 
 ### Backend (`backend/test/`)
 
@@ -72,17 +77,17 @@ Verified during development with the dev server and the homebrew test cartridge 
 - The CSP and COOP/COEP headers allow EmulatorJS 4.2.3 + mGBA to boot (`crossOriginIsolated === true`)
   with no BIOS present. Without `'unsafe-eval'` on the player page the game sticks at "Decompress Game
   Core" (see ADR-0007).
-- An in-game SRAM write is uploaded within 10 s and the chip shows `Synced HH:MM ✓`.
+- An in-game SRAM write is uploaded within 10 s and the light says `Saved`.
 - After wiping all site data (a "new device"), the game boots straight into the cloud save.
 - Save state to cloud slot 1 → change the game → load from cloud slot 1 restores it; a thumbnail is
   stored.
 - Another device changes the cloud save → the next local change gets 412 → the game pauses and the
-  conflict dialog appears. "Keep cloud" loads the other device's save and resets the game.
-- Offline (PUT failing): the chip shows `Offline, will retry` and the save sits in IndexedDB. Back
+  conflict dialog appears. "Play the cloud save" loads the other device's save and resets the game.
+- Offline (PUT failing): the light says `Offline` and the save sits in IndexedDB. Back
   online, it is uploaded.
-- An unsynced device copy plus a changed cloud save → the conflict dialog appears before boot. "Keep
-  this device's" boots that copy and uploads it.
-- The mobile layout shows EmulatorJS' virtual gamepad, the HUD and the menu.
+- An unsynced device copy plus a changed cloud save → the conflict dialog appears before boot. Picking
+  this device's save boots that copy and uploads it.
+- The mobile layout shows Qikade's touch controls, the HUD and the menu.
 - The hardened container (read-only root FS, `cap_drop: ALL`, uid 1000): CLI user creation, healthz,
   login, ROM Range and anonymous 401 work.
 
@@ -118,7 +123,7 @@ real multi-touch hardware latency, and haptics.
    `firmware.bin` in `data/bios/nds/`. Note: EmulatorJS passes only one BIOS URL (ADR-0022), so a
    full-BIOS setup may need more work.
 2. **In-game saves:** the homebrew cart has no save chip. Check that an in-game save survives a
-   reload and syncs (chip `Synced ✓`), and that the save file is found in melonDS' own
+   reload and syncs (light `Saved`), and that the save file is found in melonDS' own
    `/data/saves/<folder>/` (ADR-0012's learned-folder logic).
 3. **Touch accuracy in menus that need precision** (small buttons near the edges), in each layout.
 4. **The large touch screen layout** (`Hybrid Bottom`): the geometry was measured at 772×384 with a 2 px
@@ -127,9 +132,10 @@ real multi-touch hardware latency, and haptics.
 
 ## Manual checklist for the revamp (real devices)
 
-1. **Desktop Chrome and Firefox:** `F` enters fullscreen on the game and `Esc` exits; the HUD
-   fullscreen icon follows. Scaling cycles Fit → 1:1 (crisp, letterboxed) → Fill. The HUD hides after
-   about 2.5 s without mouse movement (the cursor hides too) and returns on mouse move.
+1. **Desktop Chrome and Firefox:** `F` enters fullscreen on the game and `Esc` exits; the bar's
+   Full screen button follows. Pause → Screen: Fit, Sharp (whole pixels) and Fill show behind the panel at
+   once. The bar hides after about 2.5 s without mouse movement (the cursor hides too) and returns on mouse
+   move.
    - [ ] Chrome  - [ ] Firefox
 2. **Android Chrome:** "Power on" enters fullscreen (setting on) and locks landscape for GBA. System
    bars do not cover the controls. The screen stays on while playing (wake lock); switch apps and come
@@ -145,7 +151,7 @@ real multi-touch hardware latency, and haptics.
 5. **DS (your own ROM):**
    - tap, drag and hold on the bottom screen work on a phone, a tablet, and with a desktop mouse;
    - holding a D-pad direction while tapping the screen works;
-   - "Stack / Side / Big" and swap work;
+   - Pause → Screen: the three layouts and Swap screens work;
    - rotating the phone switches the layout without resetting the game;
    - the controls never cover the bottom screen;
    - see "Assumptions to double-check" above.
@@ -154,13 +160,21 @@ real multi-touch hardware latency, and haptics.
    offline conflict) behave exactly as before the revamp.
    - [ ] passes
 7. **Reduced motion** (OS setting, or Settings → Motion → Reduce): clicking a cartridge opens the
-   game immediately, with no flying cartridge; nothing loops anywhere, and the login scene and
+   game immediately, with no flying cartridge; nothing loops anywhere, and the login belt and
    skeletons are static.
    - [ ] passes
 8. **Performance while playing:** record 10 s of a running game in DevTools → Performance. There must
    be no Qikade animation frames, style recalculation or layout per frame (only EmulatorJS'
    own frame loop).
    - [ ] passes
+
+9. **Shell on a real phone:** no key is under the notch or home indicator, in both orientations and
+   left-handed. Hold 2× for a burst and let go: normal speed. "Change keys" and "Cheats" (Pause) open and can
+   be closed.
+   - [ ] iPhone  - [ ] Android
+10. **Continue:** play for a minute, tap Pause → Back to the shelf. The first cartridge is a small screen with
+    that moment. Open it on another device and choose **Continue**: same moment, and the in-game save is there.
+    - [ ] passes
 
 ## Smoke test without a commercial ROM
 
@@ -185,35 +199,35 @@ Setup: the ROM is at `data/roms/gba/Pokemon - Emerald Version.gba`, **no** `data
 and there are two accounts (`user:create a --admin`, `user:create b`). Use two browsers or devices
 (A and B) for steps 3-5.
 
-1. **Boots without BIOS.** Log in as `a` on device A. The game is listed under *Game Boy Advance* as
-   "Pokemon - Emerald Version". Open it and press **Start Game**: the intro plays and the chip says
-   "No cloud save yet".
+1. **Boots without BIOS.** Log in as `a` on device A. The game is on the *GBA* shelf as
+   "Pokemon - Emerald Version". Open it and press **Power on**: the intro plays and the light
+   says "No save".
    - [ ] passes
 2. **In-game save survives closing the tab.** Start a new game, play until you can open the menu, and
-   choose **Save** in the game's own menu. Wait until the chip shows `Synced HH:MM ✓` (≤ 10 s after the
+   choose **Save** in the game's own menu. Wait until the light says `Saved` (≤ 10 s after the
    game says the save is done). Close the tab, open the site again and start the game: the title screen
-   offers **Continue**. Back in the library, the game shows a "☁ Save" badge and appears under
-   *Continue*.
+   offers **Continue**. Back in the library, the game is on the *Continue* shelf, and its back (the dots)
+   says "In-game save in the cloud".
    - [ ] passes
 3. **Second device gets the same save.** On device B (another browser or phone), log in as `a` and
    start the game. **Continue** is there, with the same player name, time and location.
    - [ ] passes
-4. **Save state across devices.** On device A, open the ☰ menu (top right), pick slot 1 and choose
-   *Save state to cloud (slot 1)*. On device B, open ☰, slot 1, *Load state from cloud (slot 1)*: the
-   game jumps to the exact moment from A. (EmulatorJS' own Save/Load State buttons in its bottom bar
-   also use the cloud, with the slot set under its Settings → Save State Slot.)
+4. **Save state across devices.** On device A, press **Save**: "Saved to slot 1". On device B, open **Pause**,
+   Saves, slot 1, *Load*: the game jumps to the exact moment from A. *Undo* takes it back. EmulatorJS' own menu
+   bar never appears while the game runs.
    - [ ] passes
 5. **Offline conflict.** With the game running on both devices, cut the network on both (airplane
    mode, or DevTools → Network → Offline). On each device, change something and use the in-game
-   **Save**. The chip shows `Offline, will retry`. Reconnect device A first: its chip returns to
-   `Synced ✓`. Reconnect device B: the game pauses and the dialog says *"Cloud save is newer /
-   differs. Keep cloud, keep this device's, or download both."* Click **Download both** and check that
-   two `.sav` files are downloaded. Then choose either option. Nothing changes silently: if you keep B,
+   **Save**. The light says `Offline`. Reconnect device A first: its light returns to
+   `Saved`. Reconnect device B: the game pauses and the dialog says *"Two saves. Which one do you want
+   to play?"* with the newer one picked. Press Escape twice: it stays open. Click **Download both** and check that
+   two `.sav` files are downloaded. Then pick either one. The other one is now listed in Pause →
+   Saves, below the slots, and playing it from there works. Nothing changes silently: if you keep B,
    A's version is still on the server as a backup (`data/saves/<user id>/<rom id>/sram-*.bak`).
    - [ ] passes (also try reloading B while offline before reconnecting: the dialog then appears
      before the game boots)
-6. **User isolation.** Log out and log in as `b`. Emerald shows no save badge. Starting it gives a
-   fresh game (no **Continue**), and the ☰ menu shows empty state slots.
+6. **User isolation.** Log out and log in as `b`. The back of Emerald shows no save. Starting it
+   gives a fresh game (no **Continue**), and Pause shows nine empty slots.
    - [ ] passes
 7. **Anonymous ROM request is refused.** In a private window (not logged in):
 
@@ -226,10 +240,11 @@ and there are two accounts (`user:create a --admin`, `user:create b`). Use two b
 
 Optional extra checks:
 
-- Close the tab 2-3 s after an in-game save, before the chip says `Synced`. On the next visit the chip
-  should turn `Synced` shortly after load, because the `pagehide` handler stored the save in
+- Close the tab 2-3 s after an in-game save, before the light says `Saved`. On the next visit the light
+  should turn `Saved` shortly after load, because the `pagehide` handler stored the save in
   IndexedDB. This is **best effort**: a 128 KiB save is too big for a keepalive request, and the
-  browser may kill the page before the IndexedDB write commits. Wait for `Synced ✓` before closing if
+  browser may kill the page before the IndexedDB write commits. Wait for `Saved` before closing if
   it matters.
-- Leave the game running for more than 60 s, then on another device use ☰ → *Resume last session*.
+- Leave the game running for more than 60 s, close the tab, then open it on another device: the boot
+  screen offers **Continue**.
 - In the browser console on `/play/...`, `crossOriginIsolated` is `true`.

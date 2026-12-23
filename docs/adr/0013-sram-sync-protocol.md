@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-30
-- **Related:** ADR-0010, ADR-0012, ADR-0014
+- **Related:** ADR-0010, ADR-0012, ADR-0014, ADR-0026
 
 ## Context
 
@@ -43,17 +43,20 @@ serialized on a promise chain.
 similar).
 
 - **200:** adopt the new ETag; drop `pending` if it is the one that was sent; status
-  `Synced HH:MM ✓`.
+  `synced`.
 - **412:** conflict. Pause the emulator, fetch the cloud bytes (retrying until reachable), and show
-  the dialog:
-  *"Cloud save is newer / differs. Keep cloud, keep this device's, or download both."*
+  the dialog *"Two saves. Which one do you want to play?"*. It shows both as radio cards with device,
+  time and size. The newer one is marked and already picked, a line says what happens next, and the
+  button names the choice. SRAM is read once more just before the dialog, so an in-game save made while
+  the cloud copy was loading is included.
+  - **The save that is not picked is kept on this device** before the choice takes effect (ADR-0026).
   - **Download both:** saves `<title> (this device).sav` and `<title> (cloud).sav`; the dialog stays
-    open. The dialog cannot be dismissed with Escape: the user must choose.
-  - **Keep this device's:** set `etag` to the server's and re-upload. The server keeps the replaced
+    open. The dialog cannot be dismissed with Escape or Back: the user must choose.
+  - **Play this device's save:** set `etag` to the server's and re-upload. The server keeps the replaced
     SRAM as a `.bak` (ADR-0010).
-  - **Keep cloud:** write the cloud bytes into the core's save file, `loadSaveFiles()` and
+  - **Play the cloud save:** write the cloud bytes into the core's save file, `loadSaveFiles()` and
     `restart()` (games read SRAM at boot), then resume.
-- **Network error, 5xx, 408 or 429:** status `Offline, will retry`, with backoff 2 s → 4 s → … → 60 s,
+- **Network error, 5xx, 408 or 429:** status `offline`, with backoff 2 s → 4 s → … → 60 s,
   restarted on the window `online` event.
 - **Other 4xx (400, 413):** status error; keep `pending` in IndexedDB and do not retry the same bytes.
 
@@ -62,10 +65,11 @@ On `pagehide` / `beforeunload`, `flushOnUnload()` reads SRAM synchronously, reco
 (IndexedDB write started, may not finish), and fires `fetch(…, {keepalive: true})` **only if the
 body is ≤ 60 KiB**, because browsers cap keepalive bodies at 64 KiB. **Known limit:** Pokemon
 Emerald's flash save is 128 KiB, so closing the tab within the 10 s window after an in-game save is
-best effort. Users should wait for `Synced ✓`; this is documented in `docs/TESTING.md`.
+best effort. Users should wait for `Saved`; this is documented in `docs/TESTING.md`.
 
-**Status chip states:** `idle` (no cloud save yet), `synced` (with time), `saving`, `offline`,
-`conflict`, `error`. ADR-0021 (Proposed) restyles the chip as an LED; the states stay the same.
+**Status chip states and words:** `idle` "No save", `synced` "Saved" (the time is in the tooltip),
+`saving` "Saving", `offline` "Offline", `conflict` "Two saves", `error` "Not saved". A longer sentence
+is in the tooltip. ADR-0021 describes the LED.
 
 ## Alternatives considered
 
@@ -78,7 +82,7 @@ best effort. Users should wait for `Synced ✓`; this is documented in `docs/TES
 ## Consequences
 
 - The worst case for silent loss is "in-game save, then the tab is killed within 10 s, before the
-  IndexedDB write commits". Everything else ends in either `Synced` or a visible conflict.
+  IndexedDB write commits". Everything else ends in either `Saved` or a visible conflict.
 - **Any UI revamp must keep this module's behavior identical.** Change the presentation, not the
   protocol. Protocol changes need a new ADR.
 
@@ -88,15 +92,18 @@ best effort. Users should wait for `Synced ✓`; this is documented in `docs/TES
 - `frontend/js/idb.js`: the IndexedDB wrapper
 - `frontend/js/player.js`: the poll timer, `resolveConflict` dialog, `applyCloud`, leave handlers,
   `setChip`
-- `frontend/pages/play.html`: `#conflict` dialog markup, `#sync-chip`
+- `frontend/pages/play.html`: `#conflict` dialog markup, `#sync-chip`; `frontend/js/pause.js`: "Sync in-game
+  save now" and the sentence behind the light
 
 ## How to verify
 
 Manual checklist `docs/TESTING.md`, steps 2, 3 and 5. In the browser with the test ROM: change, wait
-10 s, see `Synced`; force a PUT failure to see `Offline` and then recovery; edit the server save from
+10 s, see `Saved`; force a PUT failure to see `Offline` and then recovery; edit the server save from
 another session to get the 412 dialog.
 
 ## Changelog
 
 - 2026-11-30: created.
 - 2026-11-30 (frontend revamp): the protocol and all behaviour are unchanged. Presentation only: the chip is now an LED plus a `.sync-text` span in the HUD (ADR-0021). On `visibilitychange → hidden` the SRAM flush still runs first, exactly as before, and the emulator is then paused (resumed on visible if we paused it and no conflict is open). Verified by the e2e test "GBA: in-game save still syncs".
+- 2026-12-24: new conflict dialog (true wording, sizes, newer one picked, named button) and plain words on the chip. The save that is not picked is now kept on this device (ADR-0026). Fixed: a second Escape could close the dialog without a choice, and an in-game save made between the refused upload and the dialog could be lost. Requests, ETags and retries are unchanged.
+- 2026-12-24 (shelf and shell): presentation only: the conflict dialog shows two memory cards, and the light opens Pause, where one sentence explains it. Requests, ETags and retries are unchanged.

@@ -6,9 +6,11 @@
 // IndexedDB, so a refresh, crash or offline period never loses it.
 
 import { request } from "./api.js";
-import { idbGet, idbPut } from "./idb.js";
+import { idbGet, idbPut, idbUpdate } from "./idb.js";
 
 const KEEPALIVE_MAX = 60 * 1024; // browsers cap keepalive bodies at 64 KiB in total
+
+const KEPT_MAX = 5; // kept saves per game on this device, like the server's backups
 
 export async function sha256Hex(bytes) {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -31,6 +33,11 @@ function isBlank(bytes) {
   return true;
 }
 
+/** Newest first, no duplicates, at most KEPT_MAX. */
+export function addKept(list, save) {
+  return [save, ...(list || []).filter((k) => !sameBytes(k.bytes, save.bytes))].slice(0, KEPT_MAX);
+}
+
 export class SramSync {
   /**
    * @param {object} o
@@ -38,7 +45,8 @@ export class SramSync {
    * @param {number} o.userId
    * @param {string} o.deviceLabel
    * @param {(state: string, detail?: any) => void} o.onStatus  idle|synced|saving|offline|conflict|error
-   * @param {(c: {local: {bytes: Uint8Array, savedAt: number}, server: null | {bytes: Uint8Array, updatedAt: number, deviceLabel?: string}, preBoot: boolean}) => Promise<"cloud"|"device">} o.resolveConflict
+   * @param {(c: {local: {bytes: Uint8Array, savedAt: number}, server: null | {bytes: Uint8Array, updatedAt: number, deviceLabel?: string}, preBoot: boolean, keepOther: (choice: "cloud"|"device") => Promise<boolean>}) => Promise<"cloud"|"device">} o.resolveConflict
+   *   must await keepOther(choice) before it resolves, so the save that was not picked stays on this device
    * @param {(bytes: Uint8Array | null) => Promise<void>} o.applyCloud  load server bytes into the running game
    */
   constructor(o) {
@@ -80,6 +88,21 @@ export class SramSync {
     });
   }
 
+  /** Put a save aside on this device (ADR-0026). Resolves false when it could not be stored. */
+  async keep({ bytes, savedAt, from }) {
+    if (!bytes?.length || isBlank(bytes)) return true; // nothing worth keeping
+    return idbUpdate(`${this.key}:kept`, (list) => addKept(list, { bytes: bytes.slice(), savedAt, from }));
+  }
+
+  async listKept() {
+    return (await idbGet(`${this.key}:kept`)) || [];
+  }
+
+  keepOther(choice, server) {
+    if (choice === "cloud") return this.pending ? this.keep({ ...this.pending, from: this.deviceLabel }) : Promise.resolve(true);
+    return server ? this.keep({ bytes: server.bytes, savedAt: server.updatedAt, from: server.deviceLabel }) : Promise.resolve(true);
+  }
+
   /**
    * Decide which SRAM the game should boot with. Runs before the emulator starts.
    * Returns the bytes to place in the emulator's save file, or null for "no save".
@@ -116,8 +139,9 @@ export class SramSync {
       if (base !== this.etag) {
         // This device saved offline while another device changed the cloud save.
         this.conflict = true;
+        this.pending = pending;
         this.onStatus("conflict");
-        choice = await this.resolveConflict({ local: pending, server, preBoot: true });
+        choice = await this.resolveConflict({ local: pending, server, preBoot: true, keepOther: (c) => this.keepOther(c, server) });
         this.conflict = false;
       }
       if (choice === "device") {
@@ -249,7 +273,7 @@ export class SramSync {
         await new Promise((r) => setTimeout(r, 3000));
       }
     }
-    const choice = await this.resolveConflict({ local: p, server, preBoot: false });
+    const choice = await this.resolveConflict({ local: this.pending || p, server, preBoot: false, keepOther: (c) => this.keepOther(c, server) });
     this.conflict = false;
     if (choice === "device") {
       // Overwrite deliberately: send the version we just saw. The server keeps the old SRAM as a backup.

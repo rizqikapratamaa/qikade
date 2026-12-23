@@ -19,9 +19,9 @@ so a game continues on any device.
 
 - **In-game saves (SRAM)** are loaded into the emulator before the game boots and checked every 10
   seconds. Changes are uploaded with `If-Match`. When two devices disagree, you choose which save to
-  keep (or download both); nothing is overwritten silently. While offline, the latest save waits in
+  play, and the other one is kept on that device; nothing is overwritten silently. While offline, the latest save waits in
   IndexedDB and is uploaded when you reconnect.
-- **Save states:** slots 1-9 plus an `auto` slot written every 60 s ("Resume last session").
+- **Save states:** slots 1-9 plus an `auto` slot written every 60 s and when you leave ("Continue").
 - **On the server:** saves live in `data/saves/<user>/<rom sha1>/` and are written atomically. The last
   5 SRAM versions are kept as backups.
 

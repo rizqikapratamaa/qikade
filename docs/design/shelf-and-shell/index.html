@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Qikade redesign: shelf and shell</title>
+<meta name="claude:search" content="Design review for Qikade, a private retro game shelf: critique, two directions, mockups of every screen in dark and light, a clickable prototype, design tokens, component and motion specs, and a build order.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/q.css">
+<link rel="stylesheet" href="css/doc.css">
+</head>
+<body>
+<div class="doc">
+<header>
+<h1>Qikade: the shelf and the shell</h1>
+<p>The library becomes a real shelf: cartridges stand on it. The player becomes a real handheld: your keys sit on its body and nothing covers the game. Same colours, same type, same cartridges. The save sync protocol and save API stay as they are.</p>
+</header>
+<nav class="nav" aria-label="Sections"><a href="#try">Try it</a><a href="#critique">Critique</a><a href="#directions">Two directions</a><a href="#screens">Every screen</a><a href="#mechanics">New mechanics</a><a href="#tokens">Tokens</a><a href="#components">Components</a><a href="#motion">Motion</a><a href="#build">Build order</a></nav>
+
+<section id="try">
+<h2>Try it</h2>
+<p>Any name and password work here; “wrong” as the name shows the error. The game is a small stand-in, so saves hold a real position and picture. On a computer, use the arrow keys and X.</p>
+<div class="ctl-row" id="dev" role="group" aria-label="Device"><button type="button" value="desktop">Desktop</button><button type="button" value="portrait">iPhone upright</button><button type="button" value="landscape">iPhone sideways</button></div>
+<div class="proto">
+<div class="stagebox"><div id="live"></div></div>
+<div>
+<ul class="steps">
+<li data-step="signin"><span><b>Sign in.</b> The cartridge clicks in.</span></li>
+<li data-step="pick"><span><b>Pick a game.</b> It flies into the console.</span></li>
+<li data-step="play"><span><b>Play.</b> Walk to a lamp to make an in-game save.</span></li>
+<li data-step="save"><span><b>Save a state.</b> Tap Save on the shell or bar.</span></li>
+<li data-step="load"><span><b>Load it.</b> Pause, pick a slot, Load.</span></li>
+<li data-step="conflict"><span><b>Hit a conflict.</b> Use the button below while playing.</span></li>
+<li data-step="resolve"><span><b>Resolve it.</b> One button names your choice.</span></li>
+<li data-step="exit"><span><b>Exit.</b> Pause, Back to the shelf.</span></li>
+</ul>
+<div class="ctl-row"><button type="button" id="d-conflict">Make a conflict</button><button type="button" id="d-offline">Go offline</button><button type="button" id="d-reset">Start over</button></div>
+<p>To feel it on a phone, open <a href="prototype.html">the full-screen prototype</a> there.</p>
+</div>
+</div>
+</section>
+
+<section id="critique">
+<h2>What hurts today, worst first</h2>
+<p>From the code and from screenshots of the current app running at the three target sizes.</p>
+<ol class="crit">
+<li class="pic"><div><h3>The conflict dialog pushes you to the one choice you can’t undo</h3>
+<p>“Keep cloud” is the bright button, and it drops this device’s save with no copy. “Keep this device’s” is the choice with a safety net, because the server keeps a backup. The text always says “newer / differs”, never which one is newer, and never shows a size.</p>
+<p>Fix: the newer save is picked for you, one button names it, and the other save is kept on this device.</p></div><img class="tallpic low" src="img/now-conflict-portrait.jpg" alt="Today’s conflict dialog, with Keep cloud as the bright button" loading="lazy"></li>
+<li class="pic"><div><h3>On a phone, the menu is off the edge of the screen</h3>
+<p>The bar needs 486 px (589 px for DS games) and has 372. Scaling, full screen and More are hidden behind a sideways scroll that nothing hints at. The buttons are 38 px, under the 44 px minimum.</p>
+<p>Fix: three keys on the shell, everything else behind Pause.</p></div><img class="tallpic" src="img/now-play-gba-portrait.jpg" alt="Today’s player on a phone: the bar is cut off at the right" loading="lazy"></li>
+<li class="pic"><div><h3>There are two menus, and the second one covers the game</h3>
+<p>EmulatorJS draws its own menu over the picture: a second Save State, a second volume, a Cache Manager. Its “Import Save File” replaces the in-game save without asking.</p>
+<p>Fix: switch those buttons off with its own setting, <code>EJS_Buttons</code>, and bring the useful ones into Pause.</p></div><img src="img/now-menu-landscape.jpg" alt="Today’s player sideways: the EmulatorJS menu covers most of the picture" loading="lazy"></li>
+<li><div><h3>One tap can destroy a save state</h3>
+<p>Save writes over the slot chosen in a numbered list, with no warning and no way back. The list shows no picture, and an old picture can stay after you save over a slot, because screenshots above 500 KB are skipped silently. Load throws away the present moment.</p>
+<p>Fix: Save always uses an empty slot, both actions have Undo, and slots show picture, time and device.</p></div></li>
+<li><div><h3>Sync status speaks to the developer</h3>
+<p>“No cloud save yet”, “Sync error” and “Conflict” don’t tell a friend whether their progress is safe, or what to do.</p>
+<p>Fix: one light with a shape and a word (Saved, Offline, Not saved), and one plain sentence in Pause.</p></div></li>
+<li><div><h3>Waiting looks the same as broken</h3>
+<p>Loading is one word with no progress. If the library can’t load, the grey placeholders pulse forever behind a short message. The launch animation ends on a separate, plainer screen.</p>
+<p>Fix: the console you launched into carries a real meter and says what went wrong. EmulatorJS already reports the percentage.</p></div></li>
+<li class="pic"><div><h3>The shelf doesn’t hold anything, and won’t hold 100 games</h3>
+<p>The caption sits between the cartridge and the plank, so cartridges float. Labels without a cover are blank, so a row looks identical. The first cartridge is clipped on a phone. There is no sorting, no jump, no favourites and no compact view.</p>
+<p>Fix: captions move to the shelf’s front edge, labels get printed art, and Stacks lays the same cartridges flat.</p></div><img class="tallpic" src="img/now-library-portrait.jpg" alt="Today’s library on a phone: captions between cartridge and shelf, first cartridge clipped" loading="lazy"></li>
+<li><div><h3>You must leave the game to change how it looks</h3>
+<p>Settings live only in the library, as one long list where theme sits next to DS screen order.</p>
+<p>Fix: four groups, with the ones that matter in play also in Pause, where changes show behind the panel.</p></div></li>
+<li><div><h3>Nobody explains the two kinds of save</h3>
+<p>An in-game save follows you to every device by itself. A save state is a snapshot in a slot. Nothing in the app says so, and mixing them up costs progress.</p>
+<p>Fix: a three-page manual, shown once.</p></div></li>
+</ol>
+</section>
+
+<section id="directions">
+<h2>Two directions</h2>
+<div class="two-dir">
+<div><h3>A. The shelf and the shell</h3>
+<p>Many cartridges on wood, all in view. On touch the page itself is the handheld: screen in a well, keys on the body.</p>
+<div class="pair lib"><div data-slot="library:desktop"></div><div data-slot="library:portrait"></div></div>
+<div class="pair play"><div data-slot="play:portrait"></div><div data-slot="play:landscape"></div></div></div>
+<div><h3>B. The counter</h3>
+<p>One big cartridge at a time. You flick through a crate and turn a dial for the system. In play there is only the game, see-through controls and a wheel under your thumb.</p>
+<div class="pair lib"><div data-b="lib-desktop"></div><div data-b="lib-portrait"></div></div>
+<div class="pair play"><div data-b="play-portrait"></div><div data-b="play-landscape"></div></div></div>
+</div>
+<div class="tw"><table><thead><tr><th>Question</th><th>A. Shelf and shell</th><th>B. Counter</th></tr></thead><tbody>
+<tr><td>Still Qikade?</td><td>Yes. The shelf gets better at being a shelf.</td><td>Partly. The shelf becomes a carousel.</td></tr>
+<tr><td>112 games</td><td>Jump row, sort, search and Stacks.</td><td>Many flicks. Leans on search.</td></tr>
+<tr><td>Finding Save</td><td>Always visible, with a word on it.</td><td>Hidden in a wheel you must learn.</td></tr>
+<tr><td>Covers the game?</td><td>Never. Picture is 450 × 300 on a sideways iPhone.</td><td>Yes. Picture is 585 × 390, with thumbs and controls on it.</td></tr>
+<tr><td>DS touch screen</td><td>Always clear.</td><td>Breaks the rule sideways, so it needs a second layout.</td></tr>
+<tr><td>Frame rate risk</td><td>Low. Solid keys.</td><td>Higher. See-through layers over a moving picture.</td></tr>
+<tr><td>First impression</td><td>Strong</td><td>Stronger</td></tr>
+</tbody></table></div>
+<p><b>Take A.</b> B wins the first ten seconds. A wins every evening after that, keeps your hard rules without exceptions, and can ship in small steps. B’s best idea is already in A: the first thing on the shelf is a big, single “Continue”.</p>
+</section>
+
+<section id="screens">
+<h2>Every screen and state</h2>
+<p>1440 × 900, 390 × 844 and 844 × 390, drawn by the same code as the prototype. Select one to see it full size.</p>
+<div class="ctl-row" id="theme" role="group" aria-label="Mockup theme"><button type="button" value="dark" aria-pressed="true">Dark</button><button type="button" value="light" aria-pressed="false">Light</button></div>
+<div id="gallery"></div>
+</section>
+
+<section id="mechanics">
+<h2>New mechanics</h2>
+<p>None of these change the save sync protocol or the save API. Size is effort against each other: S, M, L.</p>
+<div class="tw"><table><thead><tr><th>Mechanic</th><th>Kind</th><th>Size</th><th>Risk and what to watch</th></tr></thead><tbody>
+<tr><td>Save goes to the next empty slot</td><td><span class="tag">UI only</span></td><td>S</td><td>Low. When all nine are full it opens the picker; it never chooses for you.</td></tr>
+<tr><td>Undo after save, load and delete, 10 seconds</td><td><span class="tag">UI only</span></td><td>M</td><td>Medium. The old bytes stay in memory; a DS state is about 6.5 MB. If fetching the old state fails, stop and ask before saving over it.</td></tr>
+<tr><td>Slot picker with pictures</td><td><span class="tag">UI only</span></td><td>M</td><td>Low. Shrink pictures to 480 px wide before upload, so the 500 KB limit no longer drops them.</td></tr>
+<tr><td>Keep the save you didn’t pick</td><td><span class="tag">UI only</span></td><td>M</td><td>Medium. New storage on the device. iPhone browsers may clear site data after about a week unused, so Download both stays. If the copy can’t be stored, the choice must not go through.</td></tr>
+<tr><td>Continue from the shelf</td><td><span class="tag">UI only</span></td><td>M</td><td>High until tested. Loading a state may also bring back an older in-game save, which would then sync. Test each core before shipping this one.</td></tr>
+<tr><td>Save your place on exit, with a picture</td><td><span class="tag">UI only</span></td><td>S</td><td>Medium. Slow uploads need a time limit and a Leave anyway button.</td></tr>
+<tr><td>Hold 2× for a burst, tap to keep it on</td><td><span class="tag">UI only</span></td><td>S</td><td>Low.</td></tr>
+<tr><td>Stacks, system jump, A to Z, Last played</td><td><span class="tag">UI only</span></td><td>M</td><td>Low.</td></tr>
+<tr><td>Favourites on this device</td><td><span class="tag">UI only</span></td><td>S</td><td>Low. They don’t follow you to another device.</td></tr>
+<tr><td>Favourites on every device</td><td><span class="tag be">Needs backend change</span></td><td>M</td><td>Low. One table and two routes. Only if people ask for it.</td></tr>
+<tr><td>Sort by newest</td><td><span class="tag be">Needs backend change</span></td><td>S</td><td>Low. One more field, <code>addedAt</code>, in the library reply.</td></tr>
+<tr><td>Restore a server backup</td><td><span class="tag be">Needs backend change</span></td><td>M</td><td>Medium. Five backups are kept already, but only the owner can reach them on the server. A new route needs the same ownership checks as saves.</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="tokens">
+<h2>Design tokens</h2>
+<p>Every existing name stays. New and changed ones are marked in the file.</p>
+<div class="swgrid" id="swatches"></div>
+<div class="ctl-row"><button type="button" id="copytok">Copy tokens.css</button></div>
+<pre class="code" id="tokcss" tabindex="0" aria-label="tokens.css"></pre>
+</section>
+
+<section id="components">
+<h2>Components</h2>
+<p>Live parts, not pictures. Hover, press and tab through them.</p>
+<div id="specs"></div>
+<div class="comp"><h3>Sync light</h3><p>Shape, word and colour always agree. On the shell it is the light and the word; the sentence shows in Pause. It never pulses while a game runs.</p><div class="q spec" id="leds"></div></div>
+</section>
+
+<section id="motion">
+<h2>Motion</h2>
+<p>Only <code>transform</code> and <code>opacity</code> move. While a game runs nothing loops; keys, panels and messages make one short move when you act.</p>
+<div class="tw"><table><thead><tr><th>Moment</th><th>What moves</th><th>Duration</th><th>Easing</th><th>Reduced motion</th></tr></thead><tbody>
+<tr><td>Cartridge hover or focus</td><td>Lifts 12 px, tilts to the pointer</td><td>220 ms</td><td><code>--ease-spring</code></td><td>Jumps to the lifted place, no tilt</td></tr>
+<tr><td>Sign-in click</td><td>Cartridge drops 26 px, light goes on</td><td>180 ms</td><td><code>--ease-in</code></td><td>Light only</td></tr>
+<tr><td>Sign-in backdrop</td><td>Shelf drifts sideways</td><td>80 s loop</td><td>linear</td><td>Still</td></tr>
+<tr><td>Launch</td><td>Cartridge flies to the console, waits 60 ms, drops in</td><td>620 ms</td><td><code>--ease-out</code>, then <code>cubic-bezier(.55,0,.8,.45)</code></td><td>Boot screen appears at once</td></tr>
+<tr><td>Console arrives</td><td>Rises 40 px and fades in</td><td>380 ms</td><td><code>--ease-out</code></td><td>Appears at once</td></tr>
+<tr><td>Power on</td><td>Picture opens from a line</td><td>220 ms</td><td><code>--ease-out</code></td><td>Appears at once</td></tr>
+<tr><td>Power off</td><td>Picture folds to a line, then a dot</td><td>320 ms</td><td><code>--ease-in</code></td><td>Cuts to the shelf</td></tr>
+<tr><td>Back on the shelf</td><td>Your cartridge drops back 46 px</td><td>320 ms</td><td><code>--ease-spring</code></td><td>Focus returns, nothing moves</td></tr>
+<tr><td>Key press</td><td>Travels 2 px</td><td>70 ms</td><td>ease</td><td>Colour change only</td></tr>
+<tr><td>Pause panel</td><td>Rises 24 px and fades in</td><td>180 ms</td><td><code>--ease-out</code></td><td>Appears at once</td></tr>
+<tr><td>Dialog, menu</td><td>Grows from 97% and fades in</td><td>220 ms</td><td><code>--ease-out</code></td><td>Appears at once</td></tr>
+<tr><td>Message</td><td>Rises 24 px and fades in. Stays 4 s, or 10 s with Undo</td><td>220 ms</td><td><code>--ease-out</code></td><td>Appears at once</td></tr>
+<tr><td>Desktop bar hides</td><td>Fades after 2.5 s without mouse or focus</td><td>220 ms</td><td><code>--ease-out</code></td><td>Same wait, no fade</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="build">
+<h2>Build order</h2>
+<p>Each step ships alone. Update the listed ADRs in the same commit, as AGENTS.md asks.</p>
+<h3>Quick wins</h3>
+<div class="tw"><table><thead><tr><th>Step</th><th>Files</th><th>ADR</th><th>Size</th></tr></thead><tbody>
+<tr><td>1. Switch off the EmulatorJS menu buttons</td><td><code>player.js</code></td><td>0012, 0021</td><td>S</td></tr>
+<tr><td>2. Conflict dialog: true wording, sizes, newer one picked, named button</td><td><code>player.js</code>, <code>player.css</code></td><td>0013</td><td>S</td></tr>
+<tr><td>3. Keep the save you didn’t pick on this device</td><td><code>sync.js</code>, <code>idb.js</code>, <code>player.js</code></td><td>0013</td><td>M</td></tr>
+<tr><td>4. Phone bar down to light, Save, 2×, Pause; 44 px targets</td><td><code>play.html</code>, <code>player.js</code>, <code>player.css</code></td><td>0021</td><td>S</td></tr>
+<tr><td>5. Shrink state pictures before upload; clear old ones</td><td><code>player.js</code></td><td>0014</td><td>S</td></tr>
+<tr><td>6. Captions on the shelf edge, no clipped first cartridge, plain words for sync</td><td><code>library.css</code>, <code>library.js</code>, <code>player.js</code></td><td>0019</td><td>S</td></tr>
+<tr><td>7. Library error and empty pages</td><td><code>library.js</code></td><td>0018</td><td>S</td></tr>
+</tbody></table></div>
+<h3>Then the player</h3>
+<div class="tw"><table><thead><tr><th>Step</th><th>Files</th><th>ADR</th><th>Size</th></tr></thead><tbody>
+<tr><td>8. New tokens, both themes; reduced motion switches transitions off (1 ms transitions can flash the old theme’s colours)</td><td><code>tokens.css</code>, <code>base.css</code></td><td>0019</td><td>S</td></tr>
+<tr><td>9. Pause panel with Saves, Screen, Controls, More</td><td><code>play.html</code>, <code>player.js</code>, <code>hud.js</code>, <code>settings-panel.js</code></td><td>0021, 0023</td><td>L</td></tr>
+<tr><td>10. Slot picker, save to empty slot, Undo</td><td><code>player.js</code></td><td>0014</td><td>M</td></tr>
+<tr><td>11. Handheld shell; side columns from 176 to 150 px</td><td><code>layout.js</code>, <code>controls.js</code>, <code>player.css</code></td><td>0021, 0022</td><td>M</td></tr>
+<tr><td>12. Boot screen with meter, slow, offline and error states</td><td><code>player.js</code>, <code>transitions.js</code></td><td>0012, 0020</td><td>M</td></tr>
+</tbody></table></div>
+<h3>Then the library</h3>
+<div class="tw"><table><thead><tr><th>Step</th><th>Files</th><th>ADR</th><th>Size</th></tr></thead><tbody>
+<tr><td>13. Printed label art, jump row, sort, Stacks</td><td><code>library.js</code>, <code>library.css</code></td><td>0019</td><td>M</td></tr>
+<tr><td>14. Turn a cartridge over; favourites on this device</td><td><code>library.js</code>, <code>settings.js</code></td><td>0019, 0023</td><td>S</td></tr>
+<tr><td>15. Settings in four groups; the manual</td><td><code>settings-panel.js</code>, <code>player.js</code></td><td>0023</td><td>M</td></tr>
+<tr><td>16. Continue from the shelf, after the per-core save test passes</td><td><code>library.js</code>, <code>player.js</code></td><td>0014</td><td>M</td></tr>
+<tr><td>17. Backend extras, only if wanted</td><td><code>library.ts</code>, <code>saves.ts</code></td><td>New ADR</td><td>M</td></tr>
+</tbody></table></div>
+</section>
+
+<dialog id="viewer" aria-labelledby="vt"><div><h2 id="vt"></h2><button type="button" class="x">Close</button></div><div class="hold"></div></dialog>
+</div>
+<script type="module" src="js/doc.js"></script>
+</body>
+</html>

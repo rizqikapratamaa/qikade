@@ -64,7 +64,7 @@ while A is held. The tests read that RAM straight out of the emulator heap.
   landscape default), and *large touch screen* (`Hybrid Bottom` with the top screen small on the
   right). **Swap** gives `Bottom/Top` / `Right/Left`; it is not offered for the large layout.
   Setting `ds.layout` is `auto | stacked | side | bigBottom` (auto follows orientation), plus
-  `ds.swap`. The HUD cycles the layout and toggles swap at runtime, and changes apply live. The stage
+  `ds.swap`. Pause → Screen changes the layout and swap at runtime, and changes apply live. The stage
   is laid out for the real output size (`getVideoDimensions` is re-checked 400 ms after a change).
   Orientation lock in native fullscreen follows the layout (ADR-0021).
 - **Touch layer (`frontend/js/ds-touch.js`):** a transparent `#ds-touch` element positioned over the
@@ -79,11 +79,13 @@ while A is held. The tests read that RAM straight out of the emulator heap.
     (`dsTouchToClient`), then corrected for a lagging canvas backing store
     (**`coreClientPoint`**, the identity when backing = CSS × DPR), and finally dispatched to the
     canvas as a synthetic `touchstart` / `touchmove` / `touchend`.
-  - The overlay is re-placed on relayout and on canvas resize. The mouse cursor is a crosshair there.
+  - The overlay is re-placed on relayout, on canvas resize, and after the power-on move (measured during
+    that move, it was 5×4 px; ADR-0020). The mouse cursor is a crosshair there.
 - **Virtual controls (`frontend/js/controls.js`), on touch devices for every system:** EmulatorJS'
   own virtual gamepad is turned off (setting plus a CSS hide). Our controls:
   - two zones from `layout.js`: below the screens in portrait; left and right columns in landscape,
     clear of the screens;
+  - below a tall picture the keys get smaller (`is-tight`) before they would touch each other;
   - shoulder buttons on top, D-pad or face buttons in the middle, and Select/Start (Mode/Start for
     MD) at the bottom;
   - the face layout per system from `systems.js: CONTROL_SETS`, using RetroPad ids as in
@@ -95,7 +97,7 @@ while A is held. The tests read that RAM straight out of the emulator heap.
     held inputs is diffed against what was sent, and inputs go through
     `gameManager.simulateInput(0, id, 0|1)`. A thumb on the D-pad and a finger on the touch screen
     work together;
-  - settings `controls.size` (0.8-1.3), `controls.opacity`, `controls.leftHanded` (swaps the zones),
+  - settings `controls.size` (0.8-1.2), `controls.opacity` (only where the keys lie over the picture), `controls.leftHanded` (swaps the zones),
     and `haptics` (`navigator.vibrate(10)` on a new press). Everything is released on blur or hide.
 - **BIOS/firmware:** optional. If `data/bios/nds/` has files, the first one in preference order
   (`bios7.bin`, `bios9.bin`, `firmware.bin`) is passed as `EJS_biosUrl`. **Limitation:** EmulatorJS
@@ -128,3 +130,5 @@ overlay placement), `frontend/css/player.css`, `backend/src/config.ts` (default 
 - 2026-11-30: proposed.
 - 2026-11-30: implemented and accepted. Replaced every "verify" item with what was measured using the
   DS test cartridge (touch mode, geometry, runtime layout changes, DPR formula, BIOS-free boot).
+- 2026-12-24 (shelf and shell): the controls are drawn as keys on the shell (ADR-0021). The three Genesis buttons stand on a diagonal
+  instead of in a row, A on the left (they were drawn C, B, A). Input ids, zones and multi-touch are unchanged.

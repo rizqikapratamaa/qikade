@@ -2,6 +2,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const port = process.env.E2E_PORT || "3100";
+// The core waits for the audio clock, which stands still while the machine's sound device sleeps.
+const launchOptions = { args: ["--disable-audio-output"] };
 
 export default defineConfig({
   testDir: "e2e",
@@ -20,8 +22,8 @@ export default defineConfig({
     env: { E2E_PORT: port },
   },
   projects: [
-    { name: "desktop-chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
+    { name: "desktop-chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 }, launchOptions } },
     { name: "iphone-webkit", use: { ...devices["iPhone 13"] } },
-    { name: "pixel-chromium", use: { ...devices["Pixel 7"] } },
+    { name: "pixel-chromium", use: { ...devices["Pixel 7"], launchOptions } },
   ],
 });

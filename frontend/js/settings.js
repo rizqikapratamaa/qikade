@@ -9,15 +9,19 @@ export const DEFAULTS = Object.freeze({
   sounds: false,
   autoFullscreen: true,
   haptics: true,
-  "controls.size": 1, // 0.8 - 1.3
+  "controls.size": 1, // 0.8 - 1.2
   "controls.opacity": 0.85, // 0.3 - 1
   "controls.leftHanded": false,
   "ds.layout": "auto", // auto | stacked | side | bigBottom
   "ds.swap": false,
-  "state.slot": "1",
+  shell: "theme", // the handheld body on touch: theme | coral | cart (the cartridge's colour)
   "speed.ff": "2.0", // fast-forward ratio: 2.0 | 3.0 | 4.0
   "video.upscale": "disabled", // EmulatorJS shader name, or "disabled" for sharp pixels
   "hint.ios": false, // iOS "Add to Home Screen" hint dismissed
+  "hint.manual": false, // the manual was shown before the first game
+  "library.sort": "az", // az | recent
+  "library.view": "shelf", // shelf | stack
+  favourites: [], // ROM ids
   // scaling.<system>: fit | integer | stretch (default fit)
 });
 

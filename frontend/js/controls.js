@@ -38,9 +38,10 @@ export class Controls {
       el("span", { class: "ctl-dpad-down" }),
       el("span", { class: "ctl-dpad-left" }),
       el("span", { class: "ctl-dpad-right" }),
+      el("b"),
     );
     this.dpad = dpad;
-    const face = el("div", { class: `ctl-face ctl-face-${set.face.length}${set.row ? " ctl-face-row" : ""}` }, set.face.map((b) => btn(b, `ctl-face-btn ctl-${b[0].toLowerCase()}`)));
+    const face = el("div", { class: `ctl-face ctl-face-${set.face.length}` }, set.face.map((b) => btn(b, `ctl-face-btn ctl-${b[0].toLowerCase()}`)));
     const [lSh, rSh] = set.shoulders;
     const [metaL, metaR] = set.meta;
     this.zoneA = el("div", { class: "ctl-zone ctl-zone-a" }, el("div", { class: "ctl-shoulder" }, lSh ? btn(lSh, "ctl-sh") : null), el("div", { class: "ctl-main" }, dpad), el("div", { class: "ctl-meta" }, metaL ? btn(metaL, "ctl-pill") : null));
@@ -59,6 +60,8 @@ export class Controls {
     this.root.hidden = !controls;
     if (!controls) return;
     this.root.dataset.mode = controls.mode;
+    // Little room under a tall picture: smaller keys instead of keys that touch each other.
+    this.root.classList.toggle("is-tight", controls.mode === "below" && controls.below.h < 94 + 60 + 150 * settings.get("controls.size"));
     const lefty = !!settings.get("controls.leftHanded");
     let a;
     let b;

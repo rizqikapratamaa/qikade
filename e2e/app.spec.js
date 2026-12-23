@@ -40,6 +40,33 @@ async function formLogin(page) {
   await expect(page.locator(".cart").first()).toBeVisible();
 }
 
+/** From the boot screen into the running game. */
+async function powerOn(page, name = "Power on") {
+  await expect(page.locator("#power")).toBeVisible({ timeout: 30_000 });
+  const manual = page.getByRole("dialog", { name: "The manual" }); // shown once on touch screens
+  if (await manual.isVisible()) await manual.getByRole("button", { name: "Skip" }).click();
+  await page.getByRole("button", { name }).click();
+  await page.waitForFunction(() => window.EJS_emulator?.started === true, null, { timeout: 60_000 });
+  await expect(page.locator("#boot-overlay")).toHaveCount(0);
+}
+
+/** Open Pause at a tab. */
+async function openPause(page, tab = "Saves") {
+  await page.keyboard.press("Tab"); // the bar hides while playing with a mouse
+  await page.locator("#menu-button").click();
+  const panel = page.getByRole("dialog", { name: "Paused" });
+  await panel.getByRole("tab", { name: tab }).click();
+  return panel;
+}
+
+async function syncNow(page) {
+  const panel = await openPause(page, "More");
+  await panel.getByRole("button", { name: "Sync in-game save now" }).click();
+  return panel;
+}
+
+const sram = (page, id) => page.evaluate((rid) => fetch(`/api/saves/${rid}/sram`).then((r) => r.arrayBuffer()).then((b) => [...new Uint8Array(b).slice(0, 2)]), id);
+
 async function romId(page, system) {
   const lib = await page.evaluate(() => fetch("/api/library").then((r) => r.json()));
   const rom = lib.roms.find((r) => r.system === system);
@@ -55,13 +82,18 @@ test("login page renders the brand and the form", async ({ page }) => {
   await expect(page.locator("h1.wordmark")).toContainText("Qikade");
   await expect(page.getByLabel("Username")).toBeVisible();
   await expect(page.getByLabel("Password")).toBeVisible();
-  await expect(page.locator(".scene")).toHaveCount(1);
+  expect(await page.locator("#belt .cart-body").count()).toBeGreaterThan(8);
   expect(errors).toEqual([]);
 });
 
-test("the login scene is removed after signing in", async ({ page }) => {
+test("a wrong password says so, and signing in leaves the belt behind", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Username").fill("nobody");
+  await page.getByLabel("Password").fill("not-the-password");
+  await page.getByRole("button", { name: /power on/i }).click();
+  await expect(page.getByRole("alert")).toContainText("don’t match");
   await formLogin(page);
-  await expect(page.locator(".scene")).toHaveCount(0);
+  await expect(page.locator("#belt")).toHaveCount(0);
 });
 });
 
@@ -88,7 +120,8 @@ test("player route loads without console errors and the stage fills the viewport
   await login(page);
   const id = await romId(page, "gba");
   await page.goto(`/play/${id}`);
-  await expect(page.locator(".ejs_start_button")).toBeVisible();
+  await expect(page.locator("#power")).toBeVisible();
+  await expect(page.locator(".ejs_start_button")).toBeHidden(); // ours clicks theirs
   const vp = page.viewportSize();
   const box = await page.locator("#stage").boundingBox();
   expect(Math.round(box.width)).toBe(vp.width);
@@ -108,8 +141,11 @@ test("player route loads without console errors and the stage fills the viewport
 test("fullscreen toggle keeps the stage covering the viewport", async ({ page }) => {
   await login(page);
   const id = await romId(page, "gba");
+  await page.addInitScript(() => localStorage.setItem("qikade:settings:v1", JSON.stringify({ autoFullscreen: false, "hint.manual": true })));
   await page.goto(`/play/${id}`);
-  await page.locator("#hud-fullscreen").click();
+  await powerOn(page, /Power on|Start at the title screen/);
+  if (await page.locator("#hud-fullscreen").isVisible()) await page.locator("#hud-fullscreen").click();
+  else await (await openPause(page, "More")).getByRole("button", { name: "Full screen", exact: true }).click(); // touch
   await expect(page.locator("html")).toHaveClass(/is-fullscreen/);
   const vp = page.viewportSize();
   const box = await page.locator("#stage").boundingBox();
@@ -126,8 +162,7 @@ test.describe("reduced motion", () => {
     const cart = page.locator(".cart").first();
     await cart.click();
     await page.waitForURL("**/play/**", { timeout: 1500 });
-    // No launch scrim was ever created and nothing on the library was left animating.
-    expect(await page.evaluate(() => document.querySelectorAll(".launch-scrim").length)).toBe(0);
+    expect(await page.evaluate(() => document.querySelectorAll(".launch").length)).toBe(0);
   });
 });
 
@@ -145,28 +180,259 @@ test("GBA: in-game save still syncs to the server after the revamp", async ({ pa
   await login(page);
   const id = await romId(page, "gba");
   await page.goto(`/play/${id}`);
-  await page.locator(".ejs_start_button").click();
-  await page.waitForFunction(() => window.EJS_emulator?.started === true, null, { timeout: 60_000 });
-  await page.evaluate(async () => {
+  await powerOn(page, /Power on|Start at the title screen/);
+  await press(page, 8);
+  const panel = await syncNow(page);
+  await panel.getByRole("button", { name: "Resume" }).first().click();
+  await expect(page.locator(".sync-text")).toHaveText("Saved", { timeout: 20_000 });
+  expect((await sram(page, id))[1]).toBe(0x5a); // the test cartridge's "saved" marker
+  // No continuous animation of ours while the game runs (the boot screen is gone, one-shot moves are over).
+  expect(await page.locator("#boot-overlay").count()).toBe(0);
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").map((a) => a.animationName || a.id))).toEqual([]);
+});
+
+const press = (page, id) =>
+  page.evaluate(async (button) => {
     const gm = window.EJS_emulator.gameManager;
     const frames = async (n) => {
       const s = gm.getFrameNum();
       while (gm.getFrameNum() - s < n) await new Promise((r) => setTimeout(r, 20));
     };
-    await frames(60); // let the cartridge reach its main loop
-    gm.simulateInput(0, 8, 1);
+    await frames(60);
+    gm.simulateInput(0, button, 1);
     await frames(10);
-    gm.simulateInput(0, 8, 0);
+    gm.simulateInput(0, button, 0);
     await frames(10);
-    document.getElementById("sync-now").click();
+  }, id);
+
+test("two saves: the newer one is picked, Escape can't dismiss, and the other one stays on this device", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop-chromium", "emulator boot is checked once");
+  await login(page);
+  const id = await romId(page, "gba");
+  // Another device saved: whatever the server has now, this page has not seen it after the PUT below.
+  const otherDevice = (fill) =>
+    page.evaluate(
+      async ([rid, byte]) => {
+        const cur = await fetch(`/api/saves/${rid}/sram`);
+        const res = await fetch(`/api/saves/${rid}/sram`, {
+          method: "PUT",
+          headers: { "X-Qikade": "1", "If-Match": cur.ok ? cur.headers.get("ETag") : "*", "Content-Type": "application/octet-stream", "X-Device-Label": "Safari on iOS" },
+          body: new Uint8Array(32768).fill(byte),
+        });
+        return res.status;
+      },
+      [id, fill],
+    );
+  expect(await otherDevice(0x11)).toBe(200);
+  await page.goto(`/play/${id}`);
+  await powerOn(page, /Power on|Start at the title screen/);
+  // EmulatorJS' own menu bar never shows over the picture.
+  await page.locator("#game").hover();
+  await expect(page.locator(".ejs_menu_bar")).toBeHidden();
+
+  expect(await otherDevice(0x22)).toBe(200);
+  await press(page, 8);
+  await syncNow(page);
+  const dialog = page.locator("#conflict");
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
+  await expect(dialog).toContainText("Your iPhone or iPad saved this game while you were playing here.");
+  await expect(page.locator("#conflict-play")).toHaveText(/^Play this .+’s save$/); // ours is newer
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+
+  await expect(dialog.getByRole("radio", { name: /^Cloud, from iPhone or iPad/ })).not.toBeChecked();
+  await dialog.locator(".memcard", { hasText: "Cloud" }).click();
+  await page.getByRole("button", { name: "Play the cloud save" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".sync-text")).toHaveText("Saved");
+  await openPause(page);
+  await expect(page.locator("#kept-list li")).toHaveCount(1);
+
+  // Playing the kept save keeps the current one too, and syncs like any in-game save.
+  await page.locator("#kept-list").getByRole("button", { name: /^Use the save/ }).first().click();
+  await expect.poll(async () => (await sram(page, id))[1], { timeout: 20_000 }).toBe(0x5a);
+  await openPause(page);
+  await expect(page.locator("#kept-list li")).toHaveCount(2);
+});
+
+test("phone keys: light, 2×, Pause and Save, all at least 44 px, and Pause pauses", async ({ page }, info) => {
+  test.skip(info.project.name !== "pixel-chromium", "touch layout");
+  await login(page);
+  const id = await romId(page, "gba");
+  await page.goto(`/play/${id}`);
+  await expect(page.getByRole("dialog", { name: "The manual" })).toBeVisible({ timeout: 30_000 }); // the first game on this device
+  await powerOn(page, /Power on|Start at the title screen/);
+  const boxes = await page.locator("#hud > button:visible").evaluateAll((bs) => bs.map((b) => [b.id, b.offsetWidth >= 44 && b.offsetHeight >= 44]));
+  expect(boxes).toEqual([["sync-chip", true], ["hud-save", true], ["hud-ff", true], ["menu-button", true]]);
+  // Nothing sits on the picture, and no key covers another.
+  const overlaps = await page.evaluate(() => {
+    const rects = [...document.querySelectorAll("#game, #hud > button, .ctl-btn, .ctl-dpad")].filter((n) => n.offsetWidth).map((n) => [n.id || n.className, n.getBoundingClientRect()]);
+    return rects.flatMap(([a, r], i) => rects.slice(i + 1).filter(([, q]) => r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1).map(([b]) => `${a} on ${b}`));
   });
-  await expect(page.locator(".sync-text")).toContainText("Synced", { timeout: 20_000 });
-  const server = await page.evaluate((rid) => fetch(`/api/saves/${rid}/sram`).then((r) => r.arrayBuffer()).then((b) => [...new Uint8Array(b).slice(0, 2)]), id);
-  expect(server[1]).toBe(0x5a); // the test cartridge's "saved" marker
-  // No continuous animation of ours while the game runs (the boot overlay with its LED is gone).
-  expect(await page.locator("#boot-overlay").count()).toBe(0);
-  const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").map((a) => a.animationName || a.id));
-  expect(running).toEqual([]);
+  expect(overlaps).toEqual([]);
+
+  const panel = await openPause(page, "More");
+  expect(await page.evaluate(() => window.EJS_emulator.paused)).toBe(true);
+  await panel.getByRole("switch", { name: "Sound" }).click();
+  await panel.getByRole("button", { name: "Resume" }).first().click();
+  await expect(panel).toBeHidden();
+  await expect.poll(() => page.evaluate(() => [window.EJS_emulator.paused, window.EJS_emulator.muted])).toEqual([false, true]);
+
+  // 2×: a tap keeps it on, a hold is only a burst.
+  const ff = page.locator("#hud-ff");
+  await ff.click();
+  await expect(ff).toHaveAttribute("aria-pressed", "true");
+  await ff.click();
+  await expect(ff).toHaveAttribute("aria-pressed", "false");
+  await ff.dispatchEvent("pointerdown");
+  await expect(ff).toHaveAttribute("aria-pressed", "true");
+  await ff.dispatchEvent("pointerup");
+  await expect(ff).toHaveAttribute("aria-pressed", "false");
+});
+
+test("save states: the next empty slot, undo, replace, and full slots ask", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop-chromium", "emulator boot is checked once");
+  await login(page);
+  const id = await romId(page, "gba");
+  const slots = () => page.evaluate((rid) => fetch(`/api/saves/${rid}`).then((r) => r.json()).then((j) => j.saves.filter((s) => s.kind === "state" && s.slot !== "auto").map((s) => s.slot).sort().join("")), id);
+  await page.goto(`/play/${id}`);
+  await powerOn(page, /Power on|Start at the title screen/);
+  const status = page.locator(".toasts");
+  await page.keyboard.press("Tab"); // the bar is back
+  await page.locator("#hud-save").click();
+  await expect(status).toContainText("Saved to slot 1.");
+  // The slot's picture is small enough to store, whatever the canvas size.
+  await expect
+    .poll(() => page.evaluate(async (rid) => { const r = await fetch(`/api/saves/${rid}/state/1/thumb`); return r.ok ? (await createImageBitmap(await r.blob())).width : 0; }, id))
+    .toBeGreaterThan(100);
+  await page.locator("#hud-save").click();
+  await expect(status).toContainText("Saved to slot 2.");
+  await status.getByRole("button", { name: "Undo" }).click();
+  await expect(status).toContainText("Undone.");
+  expect(await slots()).toBe("1");
+
+  const panel = await openPause(page);
+  await panel.getByRole("button", { name: /^Slot 1,/ }).click();
+  await panel.getByRole("button", { name: "Save over it" }).click();
+  await panel.getByRole("button", { name: "Replace slot 1" }).click();
+  await expect(status).toContainText("Slot 1 replaced.");
+  await panel.getByRole("button", { name: /^Slot 1,/ }).click();
+  await panel.getByRole("button", { name: "Delete slot 1" }).click();
+  await expect(status).toContainText("Slot 1 deleted.");
+  expect(await slots()).toBe("");
+  await status.getByRole("button", { name: "Undo" }).click(); // reachable above the open panel
+  await expect.poll(slots).toBe("1");
+
+  for (const n of [2, 3, 4, 5, 6, 7, 8, 9]) {
+    await panel.getByRole("button", { name: `Slot ${n} is empty. Save here.` }).click();
+    await expect(status).toContainText(`Saved to slot ${n}.`);
+  }
+  await panel.getByRole("button", { name: "Resume" }).first().click();
+  await page.locator("#hud-save").click();
+  await expect(panel).toContainText("All 9 slots are full. Pick one to save over.");
+  expect(await slots()).toBe("123456789");
+});
+
+test("back to the shelf keeps your place, Continue goes back to it, and a state never loses an in-game save", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop-chromium", "emulator boot is checked once");
+  await login(page);
+  const id = await romId(page, "gba");
+  const saved = () => page.evaluate(() => window.EJS_emulator.gameManager.getSaveFile()?.[0]);
+  await page.goto(`/play/${id}`);
+  await powerOn(page, /Power on|Start at the title screen/);
+  await press(page, 8);
+  const count = await saved();
+  await (await openPause(page)).getByRole("button", { name: "Back to the shelf" }).click();
+  await page.waitForURL((u) => u.pathname === "/", { timeout: 30_000 });
+  await expect(page.locator(`.cart[data-id="${id}"]`).last()).toBeFocused();
+  await expect(page.locator(".resume")).toHaveAttribute("data-id", id);
+  expect((await sram(page, id))[0]).toBe(count);
+
+  await page.locator(".resume").click();
+  await page.waitForURL("**/play/**");
+  await expect(page.locator(".boot-info")).toContainText("You stopped");
+  await powerOn(page, "Continue");
+  await page.waitForTimeout(1000);
+  expect(await saved()).toBe(count);
+
+  // mGBA leaves the in-game save out of its states. Play a core that puts it in: loading then changes
+  // the in-game save, and the one from before must stay on this device.
+  await page.evaluate(() => {
+    const gm = window.EJS_emulator.gameManager;
+    const load = gm.loadState.bind(gm);
+    gm.loadState = (state) => {
+      load(state);
+      const older = gm.getSaveFile().slice();
+      older[0] = 0x77;
+      gm.FS.writeFile(gm.getSaveFilePath(), older);
+      gm.loadSaveFiles();
+    };
+  });
+  const panel = await openPause(page);
+  const kept = await page.locator("#kept-list li").count();
+  await panel.getByRole("button", { name: /^Last session/ }).click();
+  await expect(panel).toBeHidden();
+  await expect(page.locator(".toasts")).toContainText("the one you had is in Pause, Saves");
+  expect(await saved()).toBe(0x77);
+  await openPause(page);
+  await expect(page.locator("#kept-list li")).toHaveCount(kept + 1);
+
+  // An in-game save newer than the place you stopped (from another device, say): no Continue.
+  await page.route(`**/api/saves/${id}`, async (r) => {
+    const res = await r.fetch();
+    const json = await res.json();
+    for (const s of json.saves) if (s.slot === "auto") s.updatedAt -= 600_000;
+    await r.fulfill({ response: res, json });
+  });
+  await page.goto(`/play/${id}`);
+  await expect(page.getByRole("button", { name: "Power on" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".boot-info")).toContainText("Your in-game save from");
+  await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
+});
+
+test("a cartridge turned over: favourites, on this device", async ({ page }) => {
+  await login(page);
+  const cart = page.locator(".cart").first();
+  const id = await cart.getAttribute("data-id");
+  const dots = page.locator(`[data-more="${id}"]`).last();
+  await dots.click();
+  await page.getByRole("button", { name: "Add to Favourites" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(`[data-more="${id}"]:focus`)).toHaveCount(1);
+  await expect(page.locator("#on-fav .cart")).toHaveAttribute("data-id", id);
+  await page.reload();
+  await expect(page.locator("#on-fav .cart")).toHaveCount(1);
+  await page.getByRole("radio", { name: "Stacks" }).click();
+  await expect(page.locator(".spine").first()).toBeVisible();
+  await expect(page.locator(".cart")).toHaveCount(0);
+});
+
+test("the game that can't be downloaded says so, and Try again works", async ({ page }) => {
+  await login(page);
+  const id = await romId(page, "gba");
+  await page.addInitScript(() => localStorage.setItem("qikade:settings:v1", JSON.stringify({ "hint.manual": true })));
+  await page.route("**/api/roms/*/file/**", (r) => r.abort());
+  await page.goto(`/play/${id}`);
+  await expect(page.locator(".boot")).toContainText("Can’t reach the server", { timeout: 30_000 });
+  await page.unroute("**/api/roms/*/file/**");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator("#power")).toBeVisible({ timeout: 30_000 });
+});
+
+test("library says so when the server is away, and recovers", async ({ page }) => {
+  await page.route("**/api/library", (r) => r.abort());
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Can’t reach the shelf" })).toBeVisible();
+  await page.unroute("**/api/library");
+  await page.getByRole("button", { name: "Try now" }).click();
+  await expect(page.locator(".cart").first()).toBeVisible();
+  const search = page.getByRole("button", { name: "Search", exact: true }); // a phone opens the field first
+  if (await search.isVisible()) await search.click();
+  await page.getByLabel("Search games").fill("zzz");
+  await expect(page.getByRole("heading", { name: "No game called “zzz”" })).toBeVisible();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(page.locator(".cart").first()).toBeVisible();
 });
 
 /** Find the DS test cartridge's shared RAM {x, y, down} inside the emulator heap. */
@@ -193,8 +459,7 @@ test("DS: pressing the bottom screen reaches the core at the right coordinates",
   await login(page);
   const id = await romId(page, "nds");
   await page.goto(`/play/${id}`);
-  await page.locator(".ejs_start_button").click();
-  await page.waitForFunction(() => window.EJS_emulator?.started === true, null, { timeout: 60_000 });
+  await powerOn(page, /Power on|Start at the title screen/);
   const overlay = page.locator("#ds-touch");
   await expect(overlay).toBeVisible();
   await page.waitForTimeout(1000);
@@ -237,8 +502,7 @@ test("DS multi-touch: hold the D-pad and tap the touch screen with another finge
   await login(page);
   const id = await romId(page, "nds");
   await page.goto(`/play/${id}`);
-  await page.locator(".ejs_start_button").click();
-  await page.waitForFunction(() => window.EJS_emulator?.started === true, null, { timeout: 60_000 });
+  await powerOn(page, /Power on|Start at the title screen/);
   await page.waitForTimeout(1000);
   await page.evaluate((src) => (window.__readDs = src), READ_DS_TOUCH.toString());
   const dpad = await page.locator(".ctl-dpad").boundingBox();

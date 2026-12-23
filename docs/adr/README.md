@@ -61,9 +61,10 @@ Statuses: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by ADR-NNNN`
 | ADR | Title | Status | Areas |
 | --- | --- | --- | --- |
 | [0011](0011-emulatorjs-vendoring.md) | Vendoring a pinned EmulatorJS | Accepted | `scripts/fetch-emulatorjs.sh`, `Dockerfile` |
-| [0012](0012-emulatorjs-integration.md) | EmulatorJS integration points | Accepted | `frontend/js/player.js` |
+| [0012](0012-emulatorjs-integration.md) | EmulatorJS integration points | Accepted | `frontend/js/player.js`, `boot.js` |
 | [0013](0013-sram-sync-protocol.md) | Battery save (SRAM) sync protocol | Accepted | `frontend/js/sync.js`, `frontend/js/idb.js`, `frontend/js/player.js` |
-| [0014](0014-save-states-and-autosave.md) | Save states and autosave | Accepted | `frontend/js/player.js`, `backend/src/saves.ts` |
+| [0014](0014-save-states-and-autosave.md) | Save states and autosave | Accepted | `frontend/js/states.js`, `pause.js`, `player.js`, `backend/src/saves.ts` |
+| [0026](0026-kept-saves.md) | Kept saves: the save you did not pick stays on this device | Accepted | `frontend/js/sync.js`, `idb.js`, `player.js` |
 | [0018](0018-frontend-structure-phase-1.md) | Frontend structure and UI (Phase 1) | Superseded by 0019-0021 (its rules still apply) | `frontend/` |
 
 ### Operations and quality
@@ -78,11 +79,11 @@ Statuses: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by ADR-NNNN`
 
 | ADR | Title | Status | Areas |
 | --- | --- | --- | --- |
-| [0019](0019-visual-identity-cartridge-shelf.md) | Visual identity: the cartridge shelf | Accepted | `frontend/css/tokens.css`, library, login |
+| [0019](0019-visual-identity-cartridge-shelf.md) | Visual identity: the cartridge shelf | Accepted | `frontend/css/tokens.css`, `frontend/js/art.js`, `carts.js`, `ui.js`, library, login |
 | [0020](0020-motion-and-performance-budget.md) | Motion, transitions and the performance budget | Accepted | `frontend/js/transitions.js`, all CSS |
-| [0021](0021-fullscreen-scaling-and-mobile.md) | Fullscreen, scaling, HUD and mobile/PWA | Accepted | `frontend/js/fullscreen.js`, `layout.js`, `hud.js`, `wakelock.js`, `player.css`, manifest |
+| [0021](0021-fullscreen-scaling-and-mobile.md) | Fullscreen, scaling, HUD and mobile/PWA | Accepted | `frontend/js/fullscreen.js`, `layout.js`, `hud.js`, `pause.js`, `boot.js`, `wakelock.js`, `player.css`, manifest |
 | [0022](0022-nintendo-ds-touch-and-controls.md) | Nintendo DS: touch screen, layouts, controls | Accepted | `frontend/js/ds-touch.js`, `controls.js`, `systems.js`, `scripts/testrom/ds/` |
-| [0023](0023-device-settings-and-ui-sounds.md) | Per-device settings and optional UI sounds | Accepted | `frontend/js/settings.js` |
+| [0023](0023-device-settings-and-ui-sounds.md) | Per-device settings and optional UI sounds | Accepted | `frontend/js/settings.js`, `settings-panel.js`, `manual.js`, `sounds.js` |
 | [0024](0024-frontend-e2e-testing.md) | Frontend testing: unit tests and Playwright e2e | Accepted | `e2e/`, `frontend/test/`, `playwright.config.js` |
 | [0025](0025-phase-2-extension-points.md) | Phase 2 extension points: TOTP, streaming | Proposed | `backend/src/auth.ts`, `SYSTEMS` |
 
@@ -90,7 +91,7 @@ Statuses: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by ADR-NNNN`
 
 - **Login, sessions, users, CLI:** 0005, 0006, 0007
 - **Any new API route:** 0006 (CSRF and auth are global hooks), 0007, 0010 if it writes files
-- **Anything about saves:** 0010 (server), 0013 (SRAM client), 0014 (states)
+- **Anything about saves:** 0010 (server), 0013 (SRAM client), 0014 (states), 0026 (kept saves)
 - **The player page or EmulatorJS options:** 0007 (CSP/COEP), 0011, 0012, 0013, 0020, 0021, 0022
 - **Adding a console:** 0008, 0011, 0012, and 0022 for DS
 - **Styling, animation, layout:** 0019, 0020, 0021 (and the rules kept from 0018)

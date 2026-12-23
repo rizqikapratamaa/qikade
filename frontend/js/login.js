@@ -1,5 +1,7 @@
-import { request } from "./api.js";
-import { applyDocumentPrefs } from "./settings.js";
+import { el, request } from "./api.js";
+import { icon } from "./art.js";
+import { accent, cartBody } from "./carts.js";
+import { applyDocumentPrefs, reducedMotion } from "./settings.js";
 import { sounds } from "./sounds.js";
 import "./zoom-guard.js";
 
@@ -7,19 +9,27 @@ applyDocumentPrefs();
 
 const form = document.getElementById("login-form");
 const error = document.getElementById("login-error");
+const word = document.getElementById("login-word");
 const button = form.querySelector("button");
-const scene = document.querySelector(".scene");
+const belt = document.getElementById("belt");
 
-/** Stop the animated scene for good: no animation keeps running after sign-in. */
-function stopScene() {
-  scene.classList.add("is-stopped");
-  setTimeout(() => scene.remove(), 450);
+// Invented games on a slow belt behind the console. Twice the same row, so the loop has no seam.
+const GAMES = [["gb", "Brick Lantern"], ["gba", "Tidewater Couriers"], ["nes", "Comet Janitor"], ["nds", "Inkwell Atlas"], ["snes", "Saltmarsh Saga"], ["genesis", "Turbo Cassowary"], ["gbc", "Kite Season"], ["gba", "Moth Hour"]];
+belt.append(...[...GAMES, ...GAMES].map(([system, title]) => el("span", { style: accent(system) }, cartBody({ id: title, title, system }))));
+
+function say(text) {
+  error.replaceChildren(...(text ? [icon("alert"), text] : []));
+}
+function busy(on) {
+  button.disabled = on;
+  button.setAttribute("aria-busy", String(on));
+  word.textContent = on ? "Checking" : "Power on";
 }
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
-  error.textContent = "";
-  button.disabled = true;
+  say("");
+  busy(true);
   try {
     const res = await request("/api/auth/login", {
       method: "POST",
@@ -27,23 +37,18 @@ form.addEventListener("submit", async (e) => {
       redirectOn401: false,
     });
     if (res.ok) {
-      stopScene();
-      button.classList.add("is-on");
+      document.body.classList.add("is-on"); // the light comes on, the cartridge drops in, the belt stops
       sounds.login();
-      document.querySelector(".login-card").classList.add("is-leaving");
-      setTimeout(() => location.assign("/"), 220);
+      setTimeout(() => location.assign("/"), reducedMotion() ? 0 : 260);
       return;
     }
-    const body = await res.json().catch(() => ({}));
     if (res.status === 429) {
-      error.textContent = body.retryAfter ? `Too many attempts. Try again in ${body.retryAfter}s.` : "Too many attempts. Wait a minute and try again.";
-    } else if (res.status === 401) {
-      error.textContent = "Wrong username or password.";
-    } else {
-      error.textContent = `Sign-in failed (${res.status}).`;
-    }
+      const { retryAfter } = await res.json().catch(() => ({}));
+      say(`Too many tries. Wait ${retryAfter ? `${retryAfter} seconds` : "a minute"}, then try again.`);
+    } else if (res.status === 401) say("That name and password don’t match. Try again.");
+    else say(`Signing in didn’t work (${res.status}). Try again in a moment.`);
   } catch {
-    error.textContent = "Network error. Are you online?";
+    say("Can’t reach the server. Check your connection.");
   }
-  button.disabled = false;
+  busy(false);
 });

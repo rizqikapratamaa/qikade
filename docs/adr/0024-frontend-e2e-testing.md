@@ -13,8 +13,9 @@ in a real browser running the real core.
 ## Decision
 
 **Pure frontend logic is unit-tested with `node:test`.** `frontend/test/*.test.js` import the ES
-modules directly: `ds-touch.js` (mapping, clamping, layouts, DPR compensation) and `layout.js`
-(scaling and control placement). Such modules must not touch the DOM at import time. They run as part
+modules directly: `ds-touch.js` (mapping, clamping, layouts, DPR compensation), `layout.js`
+(scaling and control placement), `states.js` (slots and undo, against a fake server), `sync.js`,
+`art.js` and `zoom-guard.js`. Such modules must not touch the DOM at import time. They run as part
 of `npm test`, together with the backend tests.
 
 **End-to-end tests with Playwright** (`@playwright/test`, a **devDependency only**). The Dockerfile's
@@ -32,8 +33,10 @@ of `npm test`, together with the backend tests.
   tests use the real form.
 - **Projects:** `desktop-chromium` (1280×800), `iphone-webkit` (iPhone 13 profile) and
   `pixel-chromium` (Pixel 7 profile).
+- Both Chromium projects run with `--disable-audio-output`. The core waits for the audio clock, and that
+  clock stands still while the machine's sound device sleeps: the game then stops at frame 5.
 - **Specs** (`e2e/app.spec.js`):
-  - the login page renders, and the scene is removed after signing in;
+  - the login page renders, a wrong password says so, and signing in works;
   - the library renders and cartridges are focusable;
   - the player route has no console errors (allow-list: the CSP-blocked EmulatorJS update check,
     reported as "Failed to fetch" or "Load failed" depending on the engine, the by-design 404 for "no
@@ -41,8 +44,10 @@ of `npm test`, together with the backend tests.
     wired; `crossOriginIsolated`;
   - the fullscreen toggle and the `F` key;
   - reduced motion skips the launch, and full motion runs it (desktop only);
-  - **GBA save sync** after the revamp: boot, press A through `simulateInput`, see `Synced`, check the
+  - **GBA save sync** after the revamp: boot, press A through `simulateInput`, see `Saved`, check the
     server bytes, and assert no running animations (desktop only);
+  - **save states**, **back to the shelf and Continue**, **two saves** and **phone keys** (ADR-0014, 0021,
+    0026), favourites, and the pages for a server that is away;
   - **DS touch:** desktop mouse and Pixel touch through CDP `Input.dispatchTouchEvent`, reading the
     test cart's touch RAM from the emulator heap;
   - **DS multi-touch** (Pixel): D-pad held plus a second finger on the screen.
@@ -66,11 +71,12 @@ of `npm test`, together with the backend tests.
 
 ## How to verify
 
-`npm test` (55 tests on 2026-11-30: 32 backend + 23 frontend unit) and `npm run test:e2e`
-(23 passed, 7 skipped by design).
+`npm test` and `npm run test:e2e`. Some specs skip on some projects by design (see above).
 
 ## Changelog
 
 - 2026-11-30: proposed.
 - 2026-11-30: implemented and accepted. Added global sign-in (rate limit), the DS heap-reading
   technique, CDP touch, and the skip matrix.
+- 2026-12-24: added e2e tests for a real save conflict and the kept save (ADR-0026), the short phone bar with Pause, and the library's offline and no-results pages; added `frontend/test/sync.test.js`.
+- 2026-12-24 (shelf and shell): specs rewritten for the new screens, and new ones for slots with Undo, Continue, favourites, a failed game download and overlapping phone keys. The audio flag was added.

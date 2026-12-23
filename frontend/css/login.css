@@ -1,171 +1,135 @@
-/* Login: the brand moment. A slow conveyor of cartridges on a shelf behind the sign-in card.
- * Only transform/opacity animate; the scene is removed the moment sign-in succeeds, and it is
- * static under reduced motion. */
+/* Login: a console on a shelf, with cartridges passing slowly on a belt behind it. The belt is the one
+ * looping animation in the app; it stops when sign-in succeeds and under reduced motion (ADR-0020). */
 
 .login-page {
+  position: relative;
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: max(var(--s-4), env(safe-area-inset-top)) var(--s-4) max(var(--s-4), env(safe-area-inset-bottom));
-  overflow: hidden;
+  overflow-x: hidden;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px calc(env(safe-area-inset-bottom, 0px) + 12px);
+  background: linear-gradient(var(--c-wall-shade), var(--c-wall) 30%);
 }
-
-.scene {
-  position: fixed;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  transition: opacity var(--d-slow) var(--ease-out);
-}
-.scene.is-stopped {
-  opacity: 0;
-}
-.scene.is-stopped * {
-  animation: none !important;
-}
-.scene-glow {
-  position: absolute;
-  left: 50%;
-  top: 42%;
-  width: 900px;
-  height: 900px;
-  margin: -450px 0 0 -450px;
-  background: radial-gradient(closest-side, var(--c-accent-soft), transparent 70%);
-  animation: glow 7s ease-in-out infinite alternate;
-}
-.scene-floor {
-  position: absolute;
-  left: -20%;
-  right: -20%;
-  bottom: 0;
-  height: 34%;
-  background:
-    repeating-linear-gradient(90deg, color-mix(in srgb, var(--c-line) 55%, transparent) 0 1px, transparent 1px 64px),
-    repeating-linear-gradient(0deg, color-mix(in srgb, var(--c-line) 55%, transparent) 0 1px, transparent 1px 48px);
-  transform: perspective(500px) rotateX(58deg);
-  transform-origin: bottom;
-  mask-image: linear-gradient(to top, #000 10%, transparent 90%);
-  opacity: 0.6;
-}
-.scene-belt {
-  position: absolute;
-  left: 0;
-  bottom: calc(34% - 6px);
-  height: 120px;
-  display: flex;
-  align-items: flex-end;
-  gap: 38px;
-  padding-left: 38px;
-  width: max-content;
-  animation: belt 70s linear infinite;
-  opacity: 0.55;
-}
-.scene-belt .cart-body {
-  height: 100%;
-  filter: saturate(0.85);
-}
-.scene-belt .cart-body[data-shape="mini"] {
-  height: 72%;
-}
-.scene-belt .cart-body[data-shape="wide"] {
-  height: 80%;
-}
-.scene-shelf {
+.belt-wall {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: calc(34% - 20px);
-  height: 14px;
-  background: linear-gradient(var(--c-shelf-top), var(--c-shelf-face));
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-  opacity: 0.8;
+  top: calc(50% - 100px);
+  height: 172px;
+  border-bottom: 9px solid var(--c-shelf-top);
+  overflow: hidden;
 }
-
+.login-page::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(50% + 72px);
+  height: 34px;
+  background: linear-gradient(var(--c-shelf-face) 86%, var(--c-shelf-low) 0);
+  box-shadow: 0 16px 24px -8px rgba(0, 0, 0, 0.35);
+}
+.belt {
+  display: flex;
+  align-items: end;
+  width: max-content;
+  height: 100%;
+  opacity: 0.8;
+  animation: belt 80s linear infinite;
+}
+.belt > span {
+  flex: none;
+  height: 128px;
+  margin-left: 34px;
+}
+.belt > span:nth-child(3n) {
+  height: 142px;
+}
 @keyframes belt {
   to {
     transform: translateX(-50%);
   }
 }
-@keyframes glow {
-  from {
-    opacity: 0.55;
-  }
-  to {
-    opacity: 1;
-  }
+.is-on .belt {
+  animation-play-state: paused;
 }
 
-.login-card {
+.login-rig {
   position: relative;
   z-index: 1;
-  width: min(380px, 100%);
-  display: grid;
-  gap: var(--s-4);
-  justify-items: center;
-  text-align: center;
-  margin-bottom: 12vh;
-  animation: rise var(--d-slow) var(--ease-out) both;
+  width: min(372px, 100%);
 }
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
-  }
+.login-cart {
+  --accent: var(--c-accent);
+  height: 128px;
+  width: max-content;
+  margin: 0 auto -92px;
 }
-.tagline {
-  margin: 0;
-  color: var(--c-text-2);
+.is-on .login-cart {
+  transform: translateY(26px);
+  transition: transform 180ms var(--ease-in);
 }
-.login-card form {
-  width: 100%;
+.login-front {
+  position: relative;
   display: grid;
   gap: var(--s-3);
-  text-align: left;
-  background: color-mix(in srgb, var(--c-surface) 92%, transparent);
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-lg);
-  padding: var(--s-5);
-  box-shadow: var(--sh-3);
+  padding: 28px var(--s-6) var(--s-5);
 }
-.login-card label {
+.login-front .wordmark {
+  justify-content: center;
+  gap: 12px;
+  margin: 2px 0 6px;
+  font-size: 38px;
+}
+.login-front .mark {
+  width: 38px;
+  height: 38px;
+}
+.login-front label {
   display: grid;
   gap: var(--s-1);
   font-size: var(--fs-sm);
-  color: var(--c-text-2);
+  font-weight: 600;
 }
-.login-card input {
+.login-front input {
   width: 100%;
+  height: var(--tap);
+  padding: 0 var(--s-3);
+  border: 1px solid var(--c-control);
+  border-radius: var(--r-md);
+  background: var(--c-bg);
+  color: var(--c-text);
+  font: 400 var(--fs-input) / 1.2 var(--font-text);
 }
-.btn-power {
-  min-height: 46px;
-  font: 700 var(--fs-md) / 1 var(--font-display);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.login-front .err:empty {
+  display: none;
+}
+.login-front .power {
   margin-top: var(--s-1);
 }
-.power-led {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.45;
+.login-front .power:disabled {
+  opacity: 1; /* the light and the word say it is busy */
 }
-.btn-power.is-on .power-led {
-  opacity: 1;
-  box-shadow: 0 0 8px currentColor;
+.login-front .fine {
+  text-align: center;
+  color: var(--c-shell-ink-2);
 }
-.form-error {
-  margin: 0;
-  min-height: 1.3em;
-  color: var(--c-danger);
-  font-size: var(--fs-sm);
-}
-.fine {
-  margin: 0;
-  font-size: var(--fs-xs);
-}
-.login-card.is-leaving {
-  opacity: 0;
-  transform: translateY(-10px) scale(0.98);
-  transition: opacity var(--d-med) var(--ease-in), transform var(--d-med) var(--ease-in);
+
+@media (max-height: 500px) {
+  .login-rig {
+    width: min(620px, 100%);
+  }
+  .login-cart {
+    display: none;
+  }
+  .login-front {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 16px;
+  }
+  .login-front > :not(label) {
+    grid-column: 1 / -1;
+  }
+  .login-front::before {
+    display: none;
+  }
 }

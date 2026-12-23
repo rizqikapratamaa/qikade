@@ -31,7 +31,7 @@ export const CONTROL_SETS = {
   snes: { face: [["A", A], ["B", B], ["X", X], ["Y", Y]], shoulders: [["L", L], ["R", R]], meta: [["Select", SELECT], ["Start", START]] },
   nds: { face: [["A", A], ["B", B], ["X", X], ["Y", Y]], shoulders: [["L", L], ["R", R]], meta: [["Select", SELECT], ["Start", START]] },
   // Genesis Plus GX mapping, as in EmulatorJS' own segaMD virtual gamepad: A=1, B=0, C=8, Mode=2.
-  genesis: { face: [["C", 8], ["B", 0], ["A", 1]], shoulders: [], meta: [["Mode", SELECT], ["Start", START]], row: true },
+  genesis: { face: [["A", 1], ["B", 0], ["C", 8]], shoulders: [], meta: [["Mode", SELECT], ["Start", START]] },
 };
 
 export function controlSet(id) {

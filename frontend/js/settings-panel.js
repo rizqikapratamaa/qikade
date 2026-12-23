@@ -1,74 +1,122 @@
-// Settings dialog shared by the library and the player. Every control is bound to settings.js.
+// The settings (ADR-0023) in four groups. The library shows them in a dialog; the pause panel of the
+// player shows the ones that matter during a game (pause.js), so a change shows behind the panel.
 
 import { el } from "./api.js";
 import * as settings from "./settings.js";
-
-function row(label, hint, control) {
-  return el("label", { class: "setting" }, el("span", {}, label, hint ? el("small", {}, hint) : null), control);
-}
-
-function select(key, options) {
-  const s = el("select", {}, options.map(([value, text]) => el("option", { value }, text)));
-  s.value = String(settings.get(key));
-  s.addEventListener("change", () => settings.set(key, s.value));
-  return s;
-}
-
-function toggle(key) {
-  const c = el("input", { type: "checkbox" });
-  c.checked = !!settings.get(key);
-  c.addEventListener("change", () => settings.set(key, c.checked));
-  return c;
-}
-
-function range(key, min, max, step) {
-  const r = el("input", { type: "range", min, max, step });
-  r.value = String(settings.get(key));
-  r.addEventListener("input", () => settings.set(key, Number(r.value)));
-  return r;
-}
+import { choice, iconBtn, range, row, seg, select, sheet, tabs, toggle } from "./ui.js";
+import { SYSTEMS_UI } from "./systems.js";
 
 /** EmulatorJS 4.2.3 bundled shaders (data/src/shaders.js, applied with the "shader" setting). */
-export const UPSCALE_OPTIONS = [
-  ["disabled", "Off (sharp pixels)"],
-  ["2xScaleHQ.glslp", "2× HQ smoothing"],
-  ["4xScaleHQ.glslp", "4× HQ smoothing"],
+const FILTERS = [
+  ["disabled", "Off, sharp pixels"],
+  ["2xScaleHQ.glslp", "Smooth 2×"],
+  ["4xScaleHQ.glslp", "Smooth 4×"],
   ["crt-easymode.glslp", "CRT"],
   ["crt-aperture.glslp", "CRT aperture"],
 ];
 
-let dialog = null;
+const LAYOUTS = [
+  ["stacked", "Stacked"],
+  ["side", "Side by side"],
+  ["bigBottom", "Large touch"],
+];
+/** A small drawing of a two-screen layout; the coral screen is the one you touch. */
+const dsIcon = (layout) => el("span", { class: `dsi dsi-${layout}`, "aria-hidden": "true" }, el("i"), el("b"));
+export const dsLayouts = () => LAYOUTS.map(([v, t]) => [v, [dsIcon(v), t]]);
+
+const SIZE_HINT = {
+  fit: "As big as it goes, true shape.",
+  integer: "Whole pixels only. Crisp, a little smaller.",
+  stretch: "Stretches to the edges.",
+  "": "Different for some systems.",
+};
+
+/** @param {string[]} systems the systems this choice is for: the running one, or all of them */
+function pictureSize(systems) {
+  const values = new Set(systems.map((s) => settings.get(`scaling.${s}`)));
+  const value = values.size === 1 ? [...values][0] : "";
+  const options = [["fit", "Fit"], ["integer", "Sharp"]];
+  if (systems.some((s) => s !== "nds")) options.push(["stretch", "Fill"]); // two screens never stretch (ADR-0022)
+  const r = row(
+    "Picture size",
+    SIZE_HINT[value],
+    choice({
+      cls: "seg",
+      label: "Picture size",
+      value,
+      options,
+      pick: (v) => {
+        for (const s of systems) settings.set(`scaling.${s}`, v);
+        r.querySelector("small").textContent = SIZE_HINT[v];
+      },
+    }),
+    "wide",
+  );
+  return r;
+}
+
+export const panes = {
+  look: () => [
+    row("Theme", "", seg("theme", "Theme", [["dark", "Dark"], ["light", "Light"], ["system", "System"]]), "wide"),
+    row("Motion", "Reduce turns off the launch and all movement.", seg("motion", "Motion", [["system", "System"], ["reduce", "Reduce"]]), "wide"),
+    row("Interface sounds", "Short clicks on the shelf. Never during play.", toggle("sounds", "Interface sounds")),
+  ],
+  play: () => [
+    row("Full screen on Power on", "", toggle("autoFullscreen", "Full screen on Power on")),
+    row("Fast-forward speed", "Tap the key to keep it on. Hold it for a burst.", seg("speed.ff", "Fast-forward speed", [["2.0", "2×"], ["3.0", "3×"], ["4.0", "4×"]]), "wide"),
+  ],
+  /** @param {{system: string, layout: () => string}} [game] the running game, in the pause panel */
+  screen: (game) => {
+    const rows = [];
+    if (!game) {
+      rows.push(row("Games with two screens", "Automatic follows how you hold the device.", select("ds.layout", "Games with two screens", [["auto", "Automatic"], ...LAYOUTS]), "wide"));
+    } else if (game.system === "nds") {
+      const swap = toggle("ds.swap", "Swap screens");
+      const swapRow = row("Swap screens", " ", swap);
+      const show = (layout) => {
+        swap.disabled = layout === "bigBottom";
+        swapRow.querySelector("small").textContent = swap.disabled ? "Not available with Large touch." : "";
+      };
+      show(game.layout());
+      rows.push(
+        row("Screens", "", choice({ cls: "pick", label: "Screens", value: game.layout(), options: dsLayouts(), pick: (v) => (settings.set("ds.layout", v), show(v)) }), "wide"),
+        swapRow,
+      );
+    }
+    rows.push(pictureSize(game ? [game.system] : Object.keys(SYSTEMS_UI)), row("Filter", "", select("video.upscale", "Filter", FILTERS), "wide"));
+    return rows;
+  },
+  touch: () => [
+    row("Button size", "", range("controls.size", "Button size", 0.8, 1.2), "wide"),
+    row("Left-handed", "Swaps the D-pad and the buttons.", toggle("controls.leftHanded", "Left-handed")),
+    "vibrate" in navigator ? row("Haptics", "A light tap on every press.", toggle("haptics", "Haptics")) : null,
+    row(
+      "Shell",
+      "The body around the game.",
+      choice({
+        cls: "swatches",
+        label: "Shell colour",
+        value: settings.get("shell"),
+        options: [["theme", "Match theme"], ["coral", "Coral"], ["cart", "Match cartridge"]].map(([v, t]) => [v, null, { "aria-label": t, title: t, class: `sw-${v}` }]),
+        pick: (v) => settings.set("shell", v),
+      }),
+    ),
+    row("Edge opacity", "Only when buttons sit over the picture.", range("controls.opacity", "Edge opacity", 0.3, 1), "wide"),
+  ],
+};
 
 export function openSettings() {
-  if (!dialog) {
-    const hasVibrate = "vibrate" in navigator;
-    dialog = el(
-      "dialog",
-      { class: "dialog settings-dialog", "aria-labelledby": "settings-title" },
-      el("h2", { id: "settings-title" }, "Settings"),
-      el("p", { class: "muted" }, "Saved on this device only."),
-      el("h3", { class: "setting-group" }, "Look and feel"),
-      row("Theme", null, select("theme", [["dark", "Dark"], ["light", "Light"], ["system", "Match system"]])),
-      row("Motion", "Reduce turns off the launch animation and all movement.", select("motion", [["system", "Match system"], ["reduce", "Reduce"]])),
-      row("Interface sounds", "Short synthesized clicks. Never during play.", toggle("sounds")),
-      el("h3", { class: "setting-group" }, "Playing"),
-      row("Fullscreen on start", "Enter fullscreen when you power on a game.", toggle("autoFullscreen")),
-      row("Fast-forward speed", "Used by the ⏩ button while playing.", select("speed.ff", [["2.0", "2×"], ["3.0", "3×"], ["4.0", "4×"]])),
-      row(
-        "Graphics upscaling",
-        "Smoothing filters run on the GPU; Off keeps sharp pixels.",
-        select("video.upscale", UPSCALE_OPTIONS),
-      ),
-      row("DS screen layout", "Auto: stacked in portrait, side by side in landscape.", select("ds.layout", [["auto", "Auto"], ["stacked", "Stacked"], ["side", "Side by side"], ["bigBottom", "Large touch screen"]])),
-      row("Swap DS screens", null, toggle("ds.swap")),
-      el("h3", { class: "setting-group" }, "Touch controls"),
-      row("Size", null, range("controls.size", 0.8, 1.3, 0.05)),
-      row("Opacity", null, range("controls.opacity", 0.3, 1, 0.05)),
-      row("Left-handed", "Swap the D-pad and the buttons.", toggle("controls.leftHanded")),
-      hasVibrate ? row("Haptic feedback", null, toggle("haptics")) : null,
-      el("div", { class: "dialog-actions" }, el("button", { class: "btn btn-primary", type: "button", onclick: () => dialog.close() }, "Done")),
-    );
-    document.body.append(dialog);
-  }
-  dialog.showModal();
+  const pane = el("div", { class: "pane", role: "tabpanel" });
+  const show = (id) => {
+    pane.replaceChildren(...panes[id]().filter(Boolean));
+    pane.scrollTop = 0;
+  };
+  const d = sheet(
+    { class: "sheet settings", "aria-labelledby": "settings-title" },
+    el("header", {}, el("h2", { id: "settings-title" }, "Settings"), iconBtn("Close", () => d.close(), "close")),
+    tabs([["look", "Look"], ["play", "Play"], ["screen", "Screen"], ["touch", "Touch"]], "look", show),
+    pane,
+    el("p", { class: "fine" }, "Saved on this device only."),
+  );
+  show("look");
 }
