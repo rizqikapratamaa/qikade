@@ -125,3 +125,4 @@ it walks; the reduced-motion rules in `base.css` stop them. Particles and sound 
 - 2026-12-26: a second game, World Tycoon, shares these rooms (ADR-0029); the shelf has two boxes.
 - 2026-12-26: Ludo and Wolf Moon share these rooms (ADR-0030, ADR-0031). Chat gained server-decided channels; Wolf Moon seats 12.
 - 2026-12-26: rooms gained voice chat, off unless the host turns it on (ADR-0032): one more guest route, nothing stored.
+- 2026-12-27: the four games and voice chat were deployed; rooms and the voice switch were checked in production. `e2e/arcade.spec.js` is still not run.

@@ -75,3 +75,4 @@ address on the route.
 
 - 2026-12-26: created, together with the implementation. Tried in one browser with a test tone in place
   of the microphone and a scripted second player; not yet with real microphones or two devices.
+- 2026-12-27: deployed. Through the production Caddy and Cloudflare, pieces reached a second player in about 0.1 s (median), and the worklet loaded under the production headers. Still a test tone, not a real microphone.
