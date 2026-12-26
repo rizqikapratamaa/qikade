@@ -1,10 +1,17 @@
-// "How to play" for Seven Lamps (ADR-0028): six steps, each with a moving picture, and a practice hand
-// at the end. The rules it describes are the server's (backend/src/lamps.ts): change them together.
+// "How to play" (ADR-0028): steps with a moving picture each, and for Seven Lamps a practice hand at the
+// end. The rules it describes are the server's (backend/src/lamps.ts, tycoon.ts, ludo.ts and wolf.ts):
+// change them together.
 
 import { el } from "./api.js";
 import { cardNode } from "./arcade-art.js";
 import { ACTIONS, practiceDraw, practiceRisk, practiceStatus } from "./arcade-cards.js";
+import { buddy } from "./arcade-art.js";
+import { artNode } from "./art-node.js";
+import { ludoPawn } from "./ludo-board.js";
 import { follow } from "./toast.js";
+import { deed, die, icon, pawn, plot } from "./tycoon-view.js";
+import { ROLE_ART, VILLAGE } from "./wolf-art.js";
+import { ROLES } from "./wolf-text.js";
 
 /** `node`, standing at x, y on the 500 x 430 picture. */
 function at(x, y, node, tilt) {
@@ -125,10 +132,105 @@ function practice() {
   return { picture: [at(0, 40, lit), at(0, 120, row), at(0, 270, status), at(0, 372, chance)], keys };
 }
 
-/** @param {{play: () => void, label: string}} o  what the button on the last step does */
-export function openRules({ play, label }) {
+// ---------- World Tycoon ----------
+
+const dieAt = (value) => {
+  const cube = die();
+  cube.show(value);
+  return cube.node;
+};
+const walker = (color, size) => pawn(color, color, size);
+const big = (text) => el("b", { class: "howto-money" }, text);
+function rolling() {
+  return [at(160, 70, moving("drop", dieAt(5))), at(290, 70, after(moving("drop", dieAt(2)), 0.3)), at(150, 190, after(moving("drop", walker(0, 140)), 0.6)), at(280, 240, after(moving("drop", walker(1, 90)), 0.9))];
+}
+const buying = () => [at(134, 24, moving("drop", deed(19)), -4)];
+const renting = () => [at(70, 130, moving("drop", walker(1, 130))), at(206, 180, after(moving("drop", big("40K →")), 0.4)), at(340, 130, after(moving("drop", walker(0, 130)), 0.8))];
+const houses = () => [at(157, 40, moving("drop", plot(1, 4))), at(157, 210, after(moving("drop", plot(1, 5)), 0.6)), at(0, 380, note("Four houses, then a hotel"))];
+const broke = () => [
+  at(100, 80, moving("drop", icon("jail", 84, "#f3ecdf"))),
+  at(208, 80, after(moving("drop", icon("chance", 84, "#ff6a3d")), 0.2)),
+  at(316, 80, after(moving("drop", icon("fund", 84, "#5cc8f0")), 0.4)),
+  at(120, 250, walker(1, 80)),
+  at(210, 180, after(moving("drop", walker(3, 150)), 0.6)),
+  at(330, 240, walker(0, 90)),
+];
+
+const TYCOON_STEPS = [
+  ["Roll and move", "Roll two dice and move clockwise. A double rolls again. Passing Start pays you 200K.", rolling],
+  ["Buy cities", "Stop on a free city to buy it. Pass on it and everyone bids in an auction.", buying],
+  ["Collect rent", "Whoever stops in your city pays rent. Own every city of one colour and the plain rent doubles.", renting],
+  ["Build houses, then a hotel", "With a full colour set, build evenly: up to four houses on each city, then a hotel. You can also trade with the others.", houses],
+  ["Do not go broke", "Sell buildings or mortgage cities to pay. The last player with money wins; a quick game ends at the first bankruptcy, and any game is counted up after 90 minutes.", broke],
+];
+// ---------- Ludo ----------
+
+const token = (color, size = 96) => ludoPawn(color, size);
+/** A strip of board squares; `star` marks one of them safe. */
+const track = (star) => el("div", { class: "howto-track" }, Array.from({ length: 7 }, (_, i) => el("i", { class: i === star ? "star" : "" }, i === star ? "★" : "")));
+const six = () => [at(224, 40, moving("drop", dieAt(6))), at(206, 150, after(moving("drop", token(0, 150)), 0.5)), at(0, 380, note("A six brings a pawn out"))];
+const moveRound = () => [at(30, 250, track(-1)), at(224, 40, moving("drop", dieAt(4))), at(44, 170, moving("howto-walk", token(1))), at(0, 380, note("Another six, another throw"))];
+const sendHome = () => [at(30, 250, track(-1)), at(280, 170, moving("howto-knock", token(1))), at(204, 170, after(moving("drop", token(0)), 0.4)), at(0, 380, note("Teal goes back to the yard"))];
+const stars = () => [at(30, 250, track(3)), at(224, 160, moving("drop", token(1))), at(150, 170, after(moving("drop", token(0)), 0.4)), at(0, 380, note("Teal is safe on the star"))];
+const allHome = () => [...[0, 1, 2, 3].map((i) => at(96 + i * 80, 150, after(moving("drop", token(0, 120)), i * 0.25))), at(0, 380, note("The exact number gets the last one in"))];
+
+const LUDO_STEPS = [
+  ["Roll a six to start", "Your pawns wait in the yard. A six brings one out onto your starting square.", six],
+  ["Move round the board", "Move one pawn the number you roll. A six gives you another roll, but three sixes in a row end your turn.", moveRound],
+  ["Send rivals home", "Land on another player and their pawn goes back to the yard. You roll again.", sendHome],
+  ["Stars are safe", "Nobody can be sent home from a star or a starting square.", stars],
+  ["Bring all four home", "Go once round, then up your own colour. You need the exact number to finish, and first with four home wins.", allHome],
+];
+
+// ---------- Wolf Moon ----------
+
+const role = (name, width) => {
+  const node = el("div", { class: "howto-role" }, artNode(ROLE_ART[name]), el("b", {}, ROLES[name].name));
+  node.style.width = `${width}px`;
+  return node;
+};
+const village = (sky) => at(20, 30, el("div", { class: "howto-village" }, artNode(VILLAGE[sky])));
+const face = (i, mood) => {
+  const node = buddy(i, mood);
+  node.classList.add("howto-face");
+  return node;
+};
+const roles = () => ["werewolf", "seer", "guard", "hunter", "villager"].map((name, i) => at(i < 3 ? 40 + i * 145 : 112 + (i - 3) * 145, i < 3 ? 30 : 220, after(moving("drop", role(name, 130)), i * 0.15)));
+const byNight = () => [village("night"), at(70, 250, moving("drop", role("werewolf", 110))), at(196, 250, after(moving("drop", role("seer", 110)), 0.3)), at(322, 250, after(moving("drop", role("guard", 110)), 0.6))];
+const byDay = () => [village("day"), ...[0, 1, 2, 3, 4].map((i) => at(64 + i * 78, 270 + (i === 2 ? -30 : 0), after(moving("drop", face(i, i === 2 ? "blown" : "calm")), i * 0.2))), at(0, 380, note("The most votes leaves; a tie spares everyone"))];
+const winning = () => [at(70, 90, moving("drop", role("villager", 150))), at(290, 90, after(moving("drop", role("werewolf", 150)), 0.5)), at(0, 340, note("Players who are out talk only among themselves"))];
+const dealt = () => [
+  at(
+    40,
+    90,
+    el(
+      "table",
+      { class: "howto-table" },
+      el("thead", {}, el("tr", {}, ["Players", "Wolves", "Special roles"].map((t) => el("th", {}, t)))),
+      el("tbody", {}, [["5 to 6", "1", "Seer"], ["7 to 9", "2", "Seer, Guard"], ["10 to 12", "3", "Seer, Guard, Hunter"]].map((row) => el("tr", {}, row.map((t) => el("td", {}, t))))),
+    ),
+  ),
+  at(0, 320, note("Everyone else is a Villager")),
+];
+
+const WOLF_STEPS = [
+  ["A secret role each", "You are dealt one card that only you can see. Some villagers have a gift; the wolves know each other.", roles],
+  ["Night", "The wolves choose one player, the Seer checks one, the Guard protects one. Only the wolves can talk.", byNight],
+  ["Day", "Everyone learns who was taken. Talk it over for two minutes, then vote. Whoever gets the most shows their card.", byDay],
+  ["Who wins", "The village wins when every wolf is out. The wolves win when they are as many as everyone else.", winning],
+  ["Who is dealt", "The host can switch the Seer, the Guard and the Hunter on or off before dealing.", dealt],
+];
+
+const GAMES = { lamps: STEPS, tycoon: TYCOON_STEPS, ludo: LUDO_STEPS, wolf: WOLF_STEPS };
+
+/**
+ * @param {{play: () => void, label: string, game?: "lamps"|"tycoon"|"ludo"|"wolf"}} o  what the button on the last
+ * step does, and whose rules to show
+ */
+export function openRules({ play, label, game = "lamps" }) {
   if (document.querySelector("dialog.howto[open]")) return;
-  const hand = practice();
+  const steps = GAMES[game];
+  const hand = game === "lamps" ? practice() : { picture: [], keys: el("div", { class: "howto-try" }) };
   let step = 0;
   const title = el("h2", { id: "howto-title" });
   const words = el("p");
@@ -136,7 +238,7 @@ export function openRules({ play, label }) {
   const back = el("button", { type: "button", class: "key quiet", onclick: () => go(step - 1) }, "Back");
   const next = el("button", { type: "button", class: "key ink", onclick: () => go(step + 1) }, "Next");
   const done = el("button", { type: "button", class: "key go", onclick: () => (d.close(), play()) }, label);
-  const dots = STEPS.map((_, i) => el("button", { type: "button", "aria-label": `Step ${i + 1}`, onclick: () => go(i) }, String(i + 1)));
+  const dots = steps.map((_, i) => el("button", { type: "button", "aria-label": `Step ${i + 1}`, onclick: () => go(i) }, String(i + 1)));
   const d = el(
     "dialog",
     { class: "dialog howto", "aria-labelledby": "howto-title" },
@@ -152,14 +254,14 @@ export function openRules({ play, label }) {
   );
 
   function go(n) {
-    step = Math.max(0, Math.min(STEPS.length - 1, n));
-    const [heading, text, picture] = STEPS[step];
+    step = Math.max(0, Math.min(steps.length - 1, n));
+    const [heading, text, picture] = steps[step];
     title.textContent = heading;
     words.textContent = text;
     scene.replaceChildren(...(picture ? picture() : hand.picture));
     hand.keys.hidden = Boolean(picture);
     dots.forEach((dot, i) => (i === step ? dot.setAttribute("aria-current", "step") : dot.removeAttribute("aria-current")));
-    const last = step === STEPS.length - 1;
+    const last = step === steps.length - 1;
     back.disabled = step === 0;
     next.hidden = last;
     done.hidden = !last;

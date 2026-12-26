@@ -82,3 +82,6 @@ of `npm test`, together with the backend tests.
 - 2026-12-24 (shelf and shell): specs rewritten for the new screens, and new ones for slots with Undo, Continue, favourites, a failed game download and overlapping phone keys. The audio flag was added.
 - 2026-12-26: added `e2e/arcade.spec.js` (two guests create, join, chat and play a round) and `frontend/test/arcade-cards.test.js`. The new spec has not been run yet.
 - 2026-12-26: `e2e/arcade.spec.js` follows the shelf and game dialog and covers the guest front door; `app.spec.js` checks the library tabs (ADR-0028). Not run yet.
+- 2026-12-26: added `frontend/test/tycoon-board.test.js` (the printed board matches the server's, ADR-0029).
+- 2026-12-26: added `frontend/test/ludo-wolf.test.js` (ADR-0030, ADR-0031).
+- 2026-12-26: added `frontend/test/voice-codec.test.js` (ADR-0032).

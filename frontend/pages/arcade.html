@@ -17,6 +17,9 @@
   <link rel="stylesheet" href="/css/base.css">
   <link rel="stylesheet" href="/css/carts.css">
   <link rel="stylesheet" href="/css/arcade.css">
+  <link rel="stylesheet" href="/css/tycoon.css">
+  <link rel="stylesheet" href="/css/ludo.css">
+  <link rel="stylesheet" href="/css/wolf.css">
   <link rel="stylesheet" href="/css/login.css">
 </head>
 <body class="arcade-page">
@@ -33,6 +36,11 @@
     <span class="ar-space"></span>
     <p class="ar-room" id="room-bar" hidden></p>
     <button type="button" class="btn" id="rules-btn" aria-label="How to play" hidden><span class="long">How to play</span><span class="short" aria-hidden="true">?</span></button>
+    <button type="button" class="btn" id="sound-btn" aria-haspopup="dialog" aria-label="Sound" hidden><span class="long">Sound</span><span class="short" aria-hidden="true">♪</span></button>
+    <button type="button" class="btn mic-btn" id="mic-btn" aria-label="Microphone" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"/><path class="mic-slash" d="M4 4l16 16"/></svg>
+      <span class="long" id="mic-label">Mic off</span>
+    </button>
     <button type="button" class="btn" id="chat-toggle" hidden aria-expanded="false" aria-controls="chat">Chat<span class="badge" id="chat-badge" hidden></span></button>
     <button type="button" class="btn" id="leave" hidden>Leave</button>
     <a class="btn pri guest-only" id="login-link" href="/login" data-login>Log in</a>
@@ -53,21 +61,32 @@
         </div>
         <div class="arcade-shelf">
           <div class="stand stand-box">
-            <button type="button" class="box-link" id="box-play" aria-label="Play Seven Lamps"></button>
+            <button type="button" class="box-link" id="box-lamps" aria-label="Seven Lamps" aria-pressed="true"></button>
             <span class="stand-cap">Seven Lamps</span>
           </div>
+          <div class="stand stand-box">
+            <button type="button" class="box-link" id="box-tycoon" aria-label="World Tycoon" aria-pressed="false"></button>
+            <span class="stand-cap">World Tycoon</span>
+          </div>
+          <div class="stand stand-box">
+            <button type="button" class="box-link" id="box-ludo" aria-label="Ludo" aria-pressed="false"></button>
+            <span class="stand-cap">Ludo</span>
+          </div>
+          <div class="stand stand-box">
+            <button type="button" class="box-link" id="box-wolf" aria-label="Wolf Moon" aria-pressed="false"></button>
+            <span class="stand-cap">Wolf Moon</span>
+          </div>
           <div class="stand stand-info">
-            <div class="info-card">
-              <h2>Seven Lamps</h2>
-              <p>Push your luck: draw for more points, but never the same number twice.</p>
-              <ul><li>2 to 8 players</li><li>Table chat</li></ul>
+            <div class="info-card" aria-live="polite">
+              <h2 id="info-title"></h2>
+              <p id="info-text"></p>
+              <ul id="info-chips"></ul>
               <div class="info-acts">
                 <button type="button" class="key go" id="play">Play</button>
                 <button type="button" class="key felt-key" id="shelf-rules">How to play</button>
               </div>
             </div>
           </div>
-          <div class="stand stand-props" aria-hidden="true"><div class="props" id="props"></div></div>
         </div>
         <p class="console-note guest-only">Looking for your console games? <a href="/login" data-login>Log in</a> and your shelves appear here.</p>
       </section>
@@ -83,16 +102,28 @@
             <button type="button" class="key go small" id="copy-code">Copy code</button>
             <button type="button" class="stub-btn" id="copy-link">Copy invite link</button>
           </div>
+          <div class="invite-voice">
+            <span id="voice-label">Voice chat</span>
+            <div class="targets" id="voice-set" role="radiogroup" aria-labelledby="voice-label">
+              <button type="button" role="radio" data-value="off">Off</button>
+              <button type="button" role="radio" data-value="on">On</button>
+            </div>
+            <p id="voice-note"></p>
+          </div>
         </div>
         <div class="round-table">
           <div class="felt" aria-hidden="true"><span class="bulbs" data-bulbs="36"></span></div>
-          <ul class="seats" id="lobby-seats"></ul>
-          <div class="lobby-mid">
-            <div class="target">
-              <span id="target-label">Play to</span>
-              <div class="targets" id="targets" role="radiogroup" aria-labelledby="target-label"></div>
+          <div class="ty-preview" id="lobby-board" aria-hidden="true"></div>
+          <div class="ty-side">
+            <ul class="seats" id="lobby-seats"></ul>
+            <div class="lobby-mid">
+              <p class="wf-mix" id="mix" hidden></p>
+              <div class="target">
+                <span id="target-label">Play to</span>
+                <div class="targets" id="targets" role="radiogroup" aria-labelledby="target-label"></div>
+              </div>
+              <button type="button" class="key go" id="start">Start game</button>
             </div>
-            <button type="button" class="key go" id="start">Start game</button>
           </div>
         </div>
         <p class="hint" id="lobby-hint"></p>
@@ -135,6 +166,68 @@
         </div>
       </section>
 
+      <!-- ---------- World Tycoon's board ---------- -->
+      <section id="ty-table" class="ty-table" hidden aria-label="World Tycoon">
+        <div class="ty-tools">
+          <h1>WORLD TYCOON</h1>
+          <button type="button" class="ty-tool" id="ty-rotate">Rotate board</button>
+          <button type="button" class="ty-tool" id="ty-flat">Top view</button>
+        </div>
+        <div class="ty-plates" id="ty-plates"></div>
+        <div class="ty-view" id="ty-view"></div>
+        <div id="ty-event" aria-live="polite"></div>
+        <div class="ty-panel" id="ty-panel"></div>
+        <div class="ty-bar">
+          <div class="ty-dice" id="ty-dice" aria-hidden="true"></div>
+          <div class="ty-status" role="status">
+            <b id="ty-head"></b>
+            <span id="ty-detail"></span>
+            <span class="ty-clock" id="ty-clock"></span>
+          </div>
+          <div class="ty-actions" id="ty-actions"></div>
+        </div>
+      </section>
+
+      <!-- ---------- Ludo ---------- -->
+      <section id="lu-table" class="lu-table" hidden aria-label="Ludo">
+        <div class="lu-stage">
+          <div class="lu-players" id="lu-players"></div>
+          <div class="lu-view" id="lu-view"><button type="button" class="ty-tool lu-flat" id="lu-flat">Top view</button></div>
+        </div>
+        <div class="ty-bar lu-bar">
+          <div class="lu-die" id="lu-die" aria-hidden="true"></div>
+          <div class="ty-status" role="status">
+            <b id="lu-head"></b>
+            <span id="lu-detail"></span>
+            <span class="ty-clock" id="lu-clock"></span>
+          </div>
+          <button type="button" class="key go big" id="lu-roll">Roll dice</button>
+        </div>
+      </section>
+
+      <!-- ---------- Wolf Moon ---------- -->
+      <section id="wf-table" class="wf-table" hidden aria-label="Wolf Moon">
+        <div class="wf-scene" id="wf-scene" aria-hidden="true"></div>
+        <section class="wf-deal" id="wf-deal" aria-label="Your role" hidden></section>
+        <section class="wf-village" id="wf-village" aria-label="Village square" hidden>
+          <div class="wf-top">
+            <div><h1 id="wf-title"></h1><p id="wf-sub"></p></div>
+            <div class="wf-time"><span id="wf-clock-label"></span><b id="wf-clock"></b></div>
+          </div>
+          <div class="wf-square">
+            <div class="wf-ground" aria-hidden="true"></div>
+            <div class="wf-seats" id="wf-seats"></div>
+            <div class="wf-status" role="status"><b id="wf-head"></b><span id="wf-detail"></span></div>
+          </div>
+          <div class="wf-bar">
+            <span class="wf-role" id="wf-role" aria-hidden="true"></span>
+            <div class="wf-who"><b id="wf-you"></b><span id="wf-note"></span></div>
+            <div class="wf-keys" id="wf-keys"></div>
+          </div>
+        </section>
+        <section class="wf-end" id="wf-end" aria-label="Who was who" hidden></section>
+      </section>
+
       <!-- ---------- results ---------- -->
       <section id="results" class="results" hidden aria-label="Results">
         <div class="lamps big" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></div>
@@ -149,7 +242,7 @@
     </main>
 
     <aside id="chat" class="chat" hidden aria-label="Room chat">
-      <header><h2>Chat</h2><button type="button" class="btn" id="chat-close">Close</button></header>
+      <header><div><h2 id="chat-title">Chat</h2><span class="chat-note" id="chat-note"></span></div><button type="button" class="btn" id="chat-close">Close</button></header>
       <ol id="chat-log" aria-live="polite"></ol>
       <div class="quick" id="quick"></div>
       <form id="chat-form">
@@ -159,11 +252,12 @@
       </form>
     </aside>
   </div>
+  <p class="talking" id="talking" aria-hidden="true" hidden></p>
   <dialog class="dialog game" id="game" aria-labelledby="game-title">
     <div class="game-box" id="game-box"></div>
     <form id="join-form" class="game-form" novalidate>
-      <h2 id="game-title">Seven Lamps</h2>
-      <p class="game-lead">Draw or bank. A repeated number loses the round.</p>
+      <h2 id="game-title"></h2>
+      <p class="game-lead" id="game-lead"></p>
       <button type="button" class="key felt-key small game-rules" id="game-rules">How to play</button>
       <label for="nick">Nickname</label>
       <input id="nick" name="nick" class="nick-field" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="Your name">

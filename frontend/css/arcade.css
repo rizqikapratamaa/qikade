@@ -28,7 +28,8 @@ body:not([data-member]) .member-only,
 body[data-member] .guest-only,
 body.in-room .member-only,
 body.in-room .guest-only,
-#rules-btn .short {
+#rules-btn .short,
+#sound-btn .short {
   display: none;
 }
 .ar-room {
@@ -37,6 +38,7 @@ body.in-room .guest-only,
   color: var(--c-text-2);
 }
 .ar-room b {
+  white-space: nowrap;
   color: var(--c-text);
   letter-spacing: 0.1em;
 }
@@ -383,38 +385,6 @@ body.in-room .guest-only,
   background: color-mix(in srgb, var(--c-paper) 86%, var(--c-paper-ink));
   color: var(--c-paper-ink);
 }
-.props {
-  display: flex;
-  align-items: flex-end;
-}
-.props .card {
-  width: 104px;
-  height: 150px;
-  margin-left: -10px;
-  transition: transform var(--d-med) var(--ease-spring);
-}
-.props .card-face {
-  width: auto;
-  height: auto;
-  margin: 0 0 6px;
-  padding: 0 4px;
-  background: none;
-  font-size: var(--fs-md);
-  text-align: center;
-}
-.props .card-art {
-  left: 28px;
-  bottom: auto;
-  top: 28px;
-  width: 48px;
-  height: 24px;
-}
-.props .card:nth-child(1) { transform: translateY(6px) rotate(-12deg); }
-.props .card:nth-child(2) { transform: translateY(-4px); }
-.props .card:nth-child(3) { transform: translateY(6px) rotate(12deg); }
-.props:hover .card:nth-child(1) { transform: translate(-16px, 8px) rotate(-18deg); }
-.props:hover .card:nth-child(2) { transform: translateY(-18px); }
-.props:hover .card:nth-child(3) { transform: translate(16px, 8px) rotate(18deg); }
 .console-note {
   padding: var(--s-5) var(--s-6) var(--s-8);
   text-align: center;
@@ -1301,9 +1271,6 @@ body.in-room .guest-only,
     gap: var(--s-6);
     padding-inline: var(--s-4);
   }
-  .stand-props {
-    display: none;
-  }
 }
 @media (max-width: 720px) {
   .front-top {
@@ -1375,14 +1342,24 @@ body.in-room .guest-only,
   body.in-room .ar-top .wordmark,
   body[data-member] .ar-top .wordmark span,
   .ar-room .long,
-  #rules-btn .long {
+  #rules-btn .long,
+  #sound-btn .long,
+  .mic-btn .long {
     display: none;
   }
-  #rules-btn .short {
+  #rules-btn .short,
+  #sound-btn .short {
     display: inline;
   }
   .ar-top {
     gap: var(--s-2);
+  }
+  body.in-room .ar-top {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  body.in-room .ar-top .btn {
+    padding-inline: 10px;
   }
   .ar-room {
     font-size: var(--fs-xs);
@@ -2032,5 +2009,203 @@ body.in-room .guest-only,
   .howto-close {
     background: var(--c-felt-2);
     color: var(--c-felt-ink);
+  }
+}
+
+/* ---------- two games on the shelf ---------- */
+.box-link[aria-pressed="true"] {
+  transform: translateY(-12px);
+}
+.box-link[aria-pressed="true"] + .stand-cap {
+  color: var(--c-lamp);
+}
+.arcade-shelf .info-card {
+  width: 380px;
+}
+@media (min-width: 721px) and (max-width: 1100px) {
+  .arcade-shelf {
+    flex-wrap: wrap;
+    row-gap: var(--s-6);
+  }
+}
+@media (max-width: 720px) {
+  .arcade-shelf {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: var(--s-3);
+  }
+  .arcade-shelf .stand-box {
+    flex: 1 1 0;
+    min-width: 0;
+    margin-inline: 0;
+    justify-self: auto;
+    align-self: flex-end;
+  }
+  .arcade-shelf .box-link {
+    font-size: 9.5px;
+  }
+  .arcade-shelf .stand-info {
+    flex-basis: 100%;
+  }
+  .arcade-shelf .info-card {
+    width: 100%;
+  }
+}
+
+/* ---------- sound and sparks (ADR-0029) ---------- */
+.fx {
+  position: fixed;
+  z-index: var(--z-toast);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.sound-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap);
+  margin-top: var(--s-3);
+  font-weight: 700;
+}
+.sound-row input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--c-accent);
+}
+.ring.shake {
+  animation: shake 0.45s ease-out;
+}
+@keyframes shake {
+  15% { transform: translateX(-12px) rotate(-0.6deg); }
+  35% { transform: translateX(10px) rotate(0.5deg); }
+  55% { transform: translateX(-7px); }
+  75% { transform: translateX(4px); }
+}
+.howto-money {
+  font: 700 44px / 1 var(--font-display);
+  color: var(--c-lamp);
+  white-space: nowrap;
+}
+.scene .ty-die {
+  width: 52px;
+  height: 52px;
+  scale: 1.5;
+}
+
+/* ---------- four games on the shelf (ADR-0030, ADR-0031) ---------- */
+@media (min-width: 721px) {
+  .arcade-shelf { column-gap: clamp(16px, 2.4vw, 32px); }
+  .arcade-shelf .box-link { font-size: clamp(9.5px, 0.82vw, 16px); }
+}
+@media (min-width: 721px) and (max-width: 1100px) {
+  .arcade-shelf .stand-box {
+    grid-template-rows: auto var(--edge-h);
+    background: linear-gradient(var(--c-shelf-top) 0 10px, var(--c-shelf-face) 10px calc(100% - 5px), var(--c-shelf-low) 0) no-repeat bottom / 100% var(--edge-h);
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 720px) {
+  .arcade-shelf .stand-box { flex: 0 0 calc(50% - 8px); }
+}
+
+/* ---------- pictures for Ludo's and Wolf Moon's rules ---------- */
+.howto-track { display: flex; gap: 4px; padding: 6px; border-radius: 12px; background: #5d4835; }
+.howto-track i { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 8px; background: #f3ecdf; color: #5d4835; font-style: normal; font-size: 30px; }
+.howto-walk { animation: howto-walk 1.6s 0.4s ease both; }
+.howto-knock { animation: howto-knock 1.4s 0.7s ease both; }
+@keyframes howto-walk { to { transform: translateX(248px); } }
+@keyframes howto-knock { to { transform: translate(110px, -110px) rotate(70deg); opacity: 0.35; } }
+.howto-role { display: grid; justify-items: center; gap: 4px; padding: 8px; border-radius: 14px; background: #f3ecdf; color: #231c16; font-family: var(--font-display); }
+.howto-role svg { width: 100%; height: auto; border-radius: 8px; }
+.howto-village { width: 460px; height: 200px; overflow: hidden; border-radius: 16px; }
+.howto-village svg { width: 100%; height: 100%; }
+.howto-face { width: 64px; height: 64px; }
+.howto-table { border-collapse: collapse; width: 420px; background: #f3ecdf; color: #231c16; border-radius: 14px; overflow: hidden; }
+.howto-table th,
+.howto-table td { padding: 12px 14px; text-align: left; }
+.howto-table th { background: #2c1d4a; color: #f3ecdf; font-family: var(--font-display); }
+.howto-table tbody tr + tr { border-top: 1px solid #d8c9ad; }
+
+/* ---------- voice (ADR-0032) ---------- */
+.invite-voice {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-3) var(--s-6);
+  border-top: 3px dashed var(--c-muted);
+  font: 600 var(--fs-sm) / 1.4 var(--font-text);
+}
+.invite-voice .targets {
+  background: color-mix(in srgb, var(--c-paper-ink) 12%, transparent);
+}
+.invite-voice .targets button {
+  color: var(--c-paper-ink);
+}
+.invite-voice .targets [aria-checked="true"] {
+  background: var(--c-paper-ink);
+  color: var(--c-paper);
+}
+.invite-voice p {
+  flex: 1 1 220px;
+  margin: 0;
+  font-weight: 500;
+}
+.mic-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mic-btn[hidden] {
+  display: none;
+}
+.mic-btn svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.mic-btn[aria-pressed="true"] {
+  background: var(--c-go);
+  color: var(--c-go-ink);
+}
+.mic-btn[aria-pressed="true"] .mic-slash {
+  display: none;
+}
+.mic-btn.sending {
+  box-shadow: 0 0 0 3px var(--c-lamp);
+}
+.mic-btn:disabled {
+  opacity: 0.5;
+}
+.talking {
+  position: fixed;
+  z-index: var(--z-overlay);
+  top: calc(env(safe-area-inset-top, 0px) + 64px);
+  left: 50%;
+  translate: -50% 0;
+  max-width: min(420px, 90vw);
+  margin: 0;
+  padding: 6px 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: var(--r-pill);
+  background: var(--c-paper);
+  color: var(--c-paper-ink);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  box-shadow: var(--sh-2);
+  pointer-events: none;
+}
+@media (max-width: 900px) {
+  .invite-voice {
+    padding: var(--s-3) var(--s-5);
   }
 }

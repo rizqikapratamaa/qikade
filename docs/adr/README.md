@@ -93,6 +93,10 @@ Statuses: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by ADR-NNNN`
 | --- | --- | --- | --- |
 | [0027](0027-arcade-guest-card-games.md) | The arcade: guest card games with invite codes and unsaved chat | Accepted | `backend/src/arcade.ts`, `lamps.ts`, `frontend/js/arcade*.js`, `arcade.css` |
 | [0028](0028-front-door-home-and-sections.md) | The front door: a public home page, Arcade and Console sections | Accepted | `frontend/pages/home.html`, `home.js`, `login-form.js`, `how-to-play.js`, `app.ts` |
+| [0029](0029-world-tycoon-sparks-and-game-sound.md) | World Tycoon, particle effects and game sound | Accepted | `backend/src/tycoon.ts`, `frontend/js/tycoon*.js`, `fx.js`, `game-audio.js`, `tycoon.css` |
+| [0030](0030-ludo.md) | Ludo in the arcade | Accepted | `backend/src/ludo.ts`, `frontend/js/ludo*.js`, `ludo.css` |
+| [0031](0031-wolf-moon-hidden-roles.md) | Wolf Moon: a hidden-role game, per-seat secrets and whispers | Accepted | `backend/src/wolf.ts`, `arcade.ts`, `frontend/js/wolf*.js`, `wolf.css` |
+| [0032](0032-voice-chat.md) | Voice chat in arcade rooms, relayed by the server | Accepted | `backend/src/arcade.ts`, `frontend/js/voice*.js` |
 
 ## Quick map: "I want to change X, which ADRs apply?"
 
@@ -105,4 +109,4 @@ Statuses: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by ADR-NNNN`
 - **Docker, Caddy, env vars, backups:** 0015, 0016
 - **Tests:** 0017, 0024
 - **Settings, sounds:** 0023
-- **The arcade, or anything anonymous visitors can reach:** 0027, 0028, 0005, 0006
+- **The arcade, or anything anonymous visitors can reach:** 0027, 0028, 0029, 0030, 0031, 0032, 0005, 0006

@@ -1,0 +1,230 @@
+/* Ludo (ADR-0030): a board tilted in CSS 3D with four corners for the players. It borrows the bar, the
+ * die and the lobby's layout from tycoon.css. The table keeps its colours in both themes. */
+
+.lu-table {
+  height: 100%;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  container: lu / inline-size;
+  background: radial-gradient(ellipse 90% 80% at 50% 45%, var(--c-felt), #19121f 68%, #121016);
+  color: var(--c-felt-ink);
+}
+.lu-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: grid;
+  grid-template-columns: 206px minmax(0, 1fr) 206px;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: var(--s-2);
+  padding: var(--s-3) var(--s-3) 0;
+}
+.lu-players { display: contents; }
+.lu-view {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  position: relative;
+  min-height: 0;
+}
+.lu-flat { position: absolute; z-index: 5; left: 50%; top: var(--s-2); transform: translateX(-50%); }
+
+/* ---------- the board ---------- */
+.lu-camera {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 600px;
+  height: 600px;
+  margin: -300px 0 0 -300px;
+  perspective: 1800px;
+  transform: scale(var(--k, 0.5));
+}
+.lu-board {
+  --tilt: 36deg;
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--tilt));
+  transition: transform 0.5s var(--ease-out, ease);
+}
+.lu-camera.flat .lu-board { --tilt: 0deg; }
+.lu-board::before {
+  content: "";
+  position: absolute;
+  inset: -16px;
+  border-radius: 22px;
+  background: #5d4835;
+  box-shadow: 0 18px 0 #33271d, 0 30px 0 rgba(0, 0, 0, 0.35);
+  transform: translateZ(-2px);
+}
+.lu-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.lu-yard-name {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #17121f;
+  font: 700 17px / 1.2 var(--font-display);
+  transform-origin: 0 0;
+}
+.lu-pawn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 40px;
+  height: 55px;
+  padding: 0;
+  border: 0;
+  background: none;
+  transform-origin: 50% 100%;
+  transform: translate3d(var(--x), var(--y), 2px) rotateX(calc(-1 * var(--tilt, 0deg))) scale(var(--s, 1));
+  transition: transform 0.17s linear;
+}
+.lu-pawn:disabled { opacity: 1; cursor: default; }
+.lu-figure { display: block; overflow: visible; }
+.lu-pawn.can { cursor: pointer; }
+.lu-pawn.can::before { content: ""; position: absolute; inset: -6px; }
+.lu-pawn.can .lu-base { stroke: #ffd27a; stroke-width: 7; }
+/* A hop to say "me": three times, not for ever. */
+.lu-pawn.can .lu-figure { animation: lu-hop 0.55s ease-in-out 3; }
+.lu-pawn.can:hover .lu-figure,
+.lu-pawn.can:focus-visible .lu-figure { transform: translateY(-8px); }
+@keyframes lu-hop {
+  50% { transform: translateY(-12px); }
+}
+
+/* ---------- the four corners ---------- */
+.lu-corner {
+  position: relative;
+  align-self: start;
+  border-radius: var(--r-lg);
+  background: var(--c-paper);
+  color: var(--c-paper-ink);
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.4);
+}
+.lu-corner[data-colour="0"] { --who: #ff6a3d; grid-column: 1; grid-row: 2; align-self: end; margin-bottom: var(--s-2); }
+.lu-corner[data-colour="1"] { --who: #2ec4b6; grid-column: 1; grid-row: 1; }
+.lu-corner[data-colour="2"] { --who: #a99bff; grid-column: 3; grid-row: 1; }
+.lu-corner[data-colour="3"] { --who: #f2a93b; grid-column: 3; grid-row: 2; align-self: end; margin-bottom: var(--s-2); }
+.lu-corner header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  background: var(--who);
+}
+.lu-corner header .lu-figure { flex: none; }
+.lu-corner header b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 700 var(--fs-md) / 1.2 var(--font-display);
+}
+.lu-corner p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 8px;
+  padding: 4px 10px;
+}
+.lu-corner strong { font: 700 var(--fs-lg) / 1.2 var(--font-display); }
+.lu-corner p span { font-size: var(--fs-xs); color: #5a4c3d; }
+.lu-progress { display: flex; gap: 4px; padding: 0 10px 10px; }
+.lu-progress > span { flex: 1; height: 7px; border-radius: 4px; background: #d8c9ad; overflow: hidden; }
+.lu-progress i {
+  display: block;
+  height: 100%;
+  background: var(--who);
+  transform-origin: left;
+  transform: scaleX(var(--done));
+  transition: transform 0.2s linear;
+}
+.lu-corner.is-turn { box-shadow: 0 0 0 4px var(--c-lamp), 0 0 24px 4px color-mix(in srgb, var(--c-lamp) 45%, transparent); }
+.lu-corner .bubble { position: absolute; z-index: 6; left: 8px; top: 100%; margin-top: 4px; box-shadow: var(--sh-2); }
+.lu-corner[data-colour="0"] .bubble,
+.lu-corner[data-colour="3"] .bubble { top: auto; bottom: 100%; margin: 0 0 4px; }
+
+.lu-die { display: grid; place-items: center; }
+.lu-die .ty-pips i { background: #c4401a; }
+.lu-bar .key.big { min-width: 170px; }
+
+@container lu (max-width: 759px) {
+  .lu-stage { display: flex; flex-direction: column; padding: var(--s-2) var(--s-2) 0; }
+  .lu-players { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+  .lu-corner,
+  .lu-corner[data-colour] { flex: 0 1 calc(50% - 6px); min-width: 0; align-self: stretch; margin: 0; }
+  .lu-corner header { padding: 2px 8px; }
+  .lu-corner header .lu-figure { width: 17px; height: 24px; }
+  .lu-corner header b { font-size: var(--fs-sm); }
+  .lu-corner p { padding: 2px 8px; }
+  .lu-corner strong { font-size: var(--fs-sm); }
+  .lu-progress { padding: 0 8px 6px; }
+  .lu-view { flex: 1; min-height: 240px; }
+  .lu-flat { position: static; transform: none; align-self: center; }
+  .lu-bar { gap: var(--s-2); padding: var(--s-2); }
+  .lu-bar .ty-status { flex: 1 1 0; min-width: 0; }
+  .lu-bar .key.big { flex-basis: 100%; }
+}
+
+/* ---------- the lobby: the board waits beside the seats ---------- */
+.lobby.lu .seats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lobby.lu .ty-preview .lu-camera { transform: scale(0.52); }
+.lobby.lu .seat.colour-0 { box-shadow: inset 0 4px 0 #ff6a3d; }
+.lobby.lu .seat.colour-1 { box-shadow: inset 0 4px 0 #2ec4b6; }
+.lobby.lu .seat.colour-2 { box-shadow: inset 0 4px 0 #a99bff; }
+.lobby.lu .seat.colour-3 { box-shadow: inset 0 4px 0 #f2a93b; }
+.lobby.lu .seat-face .lu-figure { margin-top: -8px; }
+.lu-sit {
+  min-height: var(--tap);
+  padding: 0 12px;
+  border-radius: var(--r-md);
+  background: var(--c-surface-2);
+  font-weight: 700;
+  font-size: var(--fs-sm);
+}
+@media (max-width: 520px) {
+  .lobby.lu .ty-preview .lu-camera { transform: scale(0.36); }
+}
+
+/* ---------- the final count ---------- */
+.podium .lu-figure { width: 62px; height: 85px; }
+.podium .pillar strong.words { font-size: var(--fs-lg); line-height: 1.2; text-align: center; }
+
+/* ---------- the box on the shelf ---------- */
+.lu-box .gbox-front { background: #2a2036; }
+.lu-plate {
+  position: absolute;
+  left: 1em;
+  right: 1em;
+  top: 1em;
+  padding: 0.7em 1em 0.5em;
+  border-radius: 0.7em;
+  background: #5d4835;
+  box-shadow: 0 0.3em 0 #33271d;
+}
+.lu-logo { display: block; width: 100%; height: auto; }
+.lu-mini {
+  position: absolute;
+  left: 1.3em;
+  right: 1.3em;
+  top: 8.4em;
+  aspect-ratio: 1;
+  transform-style: preserve-3d;
+  transform: perspective(60em) rotateX(46deg);
+  box-shadow: 0 0.8em 0 #33271d;
+}
+.lu-mini-pawn {
+  position: absolute;
+  width: 8%;
+  transform-origin: 50% 100%;
+  transform: translate(-50%, -92%) translateZ(1px) rotateX(-46deg);
+}
+.lu-mini-pawn svg { display: block; width: 100%; height: auto; overflow: visible; }

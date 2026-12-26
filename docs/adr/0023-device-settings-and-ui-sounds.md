@@ -33,6 +33,10 @@ desktop want different layouts and control sizes.
 | `shell` | `theme` | theme, coral, cart: the handheld body on touch (ADR-0021) |
 | `library.sort` | `az` | az, recent |
 | `library.view` | `shelf` | shelf, stack |
+| `arcade.name` | `""` | the nickname offered again (ADR-0027) |
+| `arcade.buddy` | `0` | 0-7 |
+| `arcade.music` | `true` | bool: music in an arcade room (ADR-0029) |
+| `arcade.sfx` | `true` | bool: sound effects in an arcade room (ADR-0029) |
 | `favourites` | `[]` | ROM ids, in the order they were added |
 | `speed.ff` | `"2.0"` | `2.0`, `3.0`, `4.0`: the fast-forward ratio |
 | `video.upscale` | `disabled` | `disabled` (sharp pixels), `2xScaleHQ.glslp`, `4xScaleHQ.glslp`, `crt-easymode.glslp`, `crt-aperture.glslp` |
@@ -42,6 +46,8 @@ desktop want different layouts and control sizes.
 
 - These stay separate: `qikade:savedir:<core>` (ADR-0012), the SRAM safety net in IndexedDB
   (ADR-0013), and EmulatorJS' own `ejs-*` localStorage keys.
+- **Arcade sound is separate** (`game-audio.js`, ADR-0029): on by default, heard only in a room, with
+  its two switches in the room itself. `sounds` does not affect it.
 - **Settings UI:** four groups (Look, Play, Screen, Touch) built by `frontend/js/settings-panel.js`. The
   library shows them in a `<dialog>` from the account menu; the player shows Screen and Touch inside Pause
   (ADR-0021). In the library, "Picture size" sets every system at once. Every control is bound to a key and applies live (theme and motion
@@ -80,3 +86,6 @@ desktop want different layouts and control sizes.
 - 2026-11-30: `frontend/audio/silence.wav` (generated silence, no game audio) is the one audio file, used only by `audio-unlock.js` on old iOS Safari (ADR-0021). UI sounds stay synthesized.
 - 2026-12-24 (shelf and shell): settings in four groups, the manual, and the keys `shell`, `library.sort`, `library.view`, `favourites` and `hint.manual`. `state.slot` is no longer used (ADR-0014); an old value in storage is ignored.
 - 2026-12-26: added `arcade.name` and `arcade.buddy`, the nickname and character offered again on the arcade page (ADR-0027).
+- 2026-12-26: added `arcade.music` and `arcade.sfx`, on by default, unlike the library's UI sounds (ADR-0029).
+- 2026-12-26: `arcade.music` and `arcade.sfx` also cover Ludo and Wolf Moon (ADR-0030, ADR-0031).
+- 2026-12-26: added `arcade.voice` (hear other players, on by default; the microphone itself is never remembered) (ADR-0032).

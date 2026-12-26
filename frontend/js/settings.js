@@ -24,6 +24,9 @@ export const DEFAULTS = Object.freeze({
   favourites: [], // ROM ids
   "arcade.name": "", // nickname offered again on the arcade page
   "arcade.buddy": 0, // 0 - 7
+  "arcade.music": true, // background music in a room (ADR-0029)
+  "arcade.sfx": true, // sound effects in a room
+  "arcade.voice": true, // hear other players' voices, where the host allows voice
   // scaling.<system>: fit | integer | stretch (default fit)
 });
 

@@ -16,8 +16,9 @@ so a game continues on any device.
 - **No ROMs, BIOS files or cover art are included.** You provide your own dumps.
 - **Front door:** a visitor without an account sees a home page that leads to the arcade. Signed in,
   you get your shelf, with tabs for Arcade and Console.
-- **Arcade:** at `/arcade`, anyone can play Seven Lamps, an original card game for 2 to 8, with chat.
-  No account: one player creates a room and shares its invite code. Rooms and chat are kept in memory
+- **Arcade:** at `/arcade`, anyone can play Seven Lamps, an original card game for 2 to 8, or World
+  Tycoon, a city-buying board game on a 3D board for 2 to 6, Ludo for 2 to 4, or Wolf Moon, a werewolf game
+  for 5 to 12, with chat, sound, music and, if the host allows it, voice chat. No account: one player creates a room and shares its invite code. Rooms and chat are kept in memory
   only and are never stored.
 
 ## How saves work

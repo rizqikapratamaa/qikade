@@ -181,3 +181,16 @@ test("names and messages keep only what can be seen", () => {
   assert.equal(clean("  a\tb\u0000c\u200B  ", 16), "a b c");
   assert.equal(clean("😀😀😀", 2), "😀😀");
 });
+
+test("the voice route: a seat token, the host's switch and a bounded body", async () => {
+  const host = await create("Vira");
+  const speak = (audio: string, headers: Record<string, string> = { "x-arcade-token": host.token }) =>
+    post(`/api/arcade/rooms/${host.code}/voice`, { channel: "all", audio }, headers);
+  assert.equal((await speak("AAAA", {})).statusCode, 401);
+  assert.equal((await speak("AAAA")).json().error, "voice_off");
+  const on = await post(`/api/arcade/rooms/${host.code}/action`, { type: "voice", value: true }, { "x-arcade-token": host.token });
+  assert.equal(on.statusCode, 200, on.body);
+  assert.equal((await speak("AAAA")).statusCode, 200);
+  assert.equal((await speak("not base64!")).statusCode, 400);
+  assert.equal((await speak("A".repeat(12_004))).statusCode, 400);
+});

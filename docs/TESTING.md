@@ -44,6 +44,19 @@ By hand, on the real server: open `/arcade` on two devices, create a room on one
 the other, send a message, and leave the table idle for two minutes. The stream must stay connected
 through Caddy and Cloudflare, and messages must arrive at once.
 
+World Tycoon (ADR-0029): `tycoon.test.ts` covers the rules and timers, `tycoon-board.test.js` the
+printed board. By hand, in two tabs and once on a phone: buy, auction, trade, build, rotate and
+flatten the board, finish a game, and switch music and sound effects off and on. There is no browser
+test for it yet.
+
+Ludo and Wolf Moon (ADR-0030, ADR-0031): `ludo.test.ts` and `wolf.test.ts` cover the rules and, for
+Wolf Moon, that no seat is sent a role, a choice or a whisper it may not have. By hand: a Ludo room on
+two devices to the results screen; a Wolf Moon room of five or more for one full game, with sound on.
+
+Voice (ADR-0032): `voice.test.ts` and `voice-codec.test.js`. By hand, on the real server with two
+devices and headphones: the host turns voice on in the lobby, both tap Mic and hear each other; in Wolf
+Moon the mic closes when night falls, wolves hear only wolves, and a villager hears nothing.
+
 The front door (ADR-0028), signed out and then signed in: `/` shows the home page and then the shelves;
 `/arcade` shows Log in and then the two tabs; signing out returns to the home page.
 

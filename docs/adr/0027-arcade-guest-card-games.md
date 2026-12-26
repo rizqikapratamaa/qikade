@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-26
-- **Related:** ADR-0002, ADR-0003, ADR-0005, ADR-0006, ADR-0007, ADR-0019, ADR-0020, ADR-0028
+- **Related:** ADR-0002, ADR-0003, ADR-0005, ADR-0006, ADR-0007, ADR-0019, ADR-0020, ADR-0028, ADR-0029, ADR-0030, ADR-0031
 
 ## Context
 
@@ -26,7 +26,7 @@ hook (ADR-0006) still applies to every POST.
 
 | Route | Who | Limit per IP per minute |
 | --- | --- | --- |
-| `POST /api/arcade/rooms` `{name, buddy}` → `{code, seat, token}` | anyone | 10 |
+| `POST /api/arcade/rooms` `{name, buddy, game?}` → `{code, seat, token}` | anyone | 10 |
 | `POST /api/arcade/rooms/:code/join` `{name, buddy}` → `{code, seat, token}` | anyone | 20 |
 | `GET /api/arcade/rooms/:code/events` (event stream) | seat | 60 |
 | `POST /api/arcade/rooms/:code/action` `{type, value?}` | seat | 600 |
@@ -55,25 +55,25 @@ dependency and no WebSocket. Every change sends each seat a full snapshot; a pin
 every 20 s because Cloudflare closes a quiet connection after 100 s. A second connection for a seat
 replaces the first, which is told (`{type: "replaced"}`) so that it does not reconnect.
 
-**Limits.** 8 seats a room; 200 rooms in all; 5 open rooms per creating address; names 16 and messages
+**Limits.** 8 seats a room (6 for World Tycoon, 4 for Ludo, 12 for Wolf Moon; ADR-0029 to 0031); 200 rooms in all; 5 open rooms per creating address; names 16 and messages
 200 characters, with control and direction-override characters removed; 5 messages per seat per 5 s.
 An empty room is dropped after 2 minutes if nobody ever connected, otherwise after 10 minutes. A lobby
 seat that stops connecting is freed after 2 minutes.
 
-**Nobody can stall a table.** The server banks for the player whose turn it is after 45 s, or 15 s if
+**Nobody can stall a table.** In Seven Lamps the server banks for the player whose turn it is after 45 s, or 15 s if
 they are not connected. Nobody can join a game that has started; "Play again" returns to the lobby.
 
-**The rules.** 94 cards: `n` copies of each number 1-12, one 0, boosts `+2 +4 +6 +8 +10 x2`, and three
+**The rules of Seven Lamps** (World Tycoon's are in ADR-0029). 94 cards: `n` copies of each number 1-12, one 0, boosts `+2 +4 +6 +8 +10 x2`, and three
 each of Lock (a player must bank), Surge (a player draws three) and Spare fuse (absorbs one repeat). A
 repeated number blows the player's round. Seven different numbers end the round for everyone and add
 15. A game ends when one player leads at or past 100, 200 or 300.
 
-**Interface.** Own page and stylesheet, plain ES modules. The front of the page is a shelf with the
-game's box; choosing it opens a dialog with the nickname, the buddy, "Create a room" and "Join with
+**Interface.** Own page and stylesheets, plain ES modules. The front of the page is a shelf with one
+box per game; choosing the selected box, or "Play", opens a dialog with the nickname, the buddy, "Create a room" and "Join with
 code" (an invite link opens it too). Player names and chat reach the DOM only as text nodes. Card and
 buddy drawings are original constant SVG paths. The nickname and buddy are remembered per device
-(ADR-0023). The only looping animations are the pictures in the rules dialog; the reduced-motion rules
-in `base.css` stop them.
+(ADR-0023). The looping animations are the pictures in the rules dialog and a World Tycoon pawn while
+it walks; the reduced-motion rules in `base.css` stop them. Particles and sound are ADR-0029.
 
 ## Alternatives considered
 
@@ -122,3 +122,6 @@ in `base.css` stop them.
   event stream through the production Caddy and Cloudflare.
 - 2026-12-26: the front page became a shelf with a game dialog and in-game rules (ADR-0028); the marquee is gone. Corrected: room codes do appear in API paths in request logs.
 - 2026-12-26: deployed. The event stream was checked through the production Caddy and Cloudflare: it stayed open through 130 s of idling and a chat message arrived in 0.2 s. `e2e/arcade.spec.js` is still not run.
+- 2026-12-26: a second game, World Tycoon, shares these rooms (ADR-0029); the shelf has two boxes.
+- 2026-12-26: Ludo and Wolf Moon share these rooms (ADR-0030, ADR-0031). Chat gained server-decided channels; Wolf Moon seats 12.
+- 2026-12-26: rooms gained voice chat, off unless the host turns it on (ADR-0032): one more guest route, nothing stored.
