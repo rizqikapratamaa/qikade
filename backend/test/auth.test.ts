@@ -146,9 +146,13 @@ test("every /api route rejects anonymous access", async () => {
 
 test("public endpoints and page redirects", async () => {
   assert.equal((await t.app.inject({ url: "/healthz" })).statusCode, 200);
+  // The front door (ADR-0028): a guest gets the home page, never the shelf.
   const home = await t.app.inject({ url: "/" });
-  assert.equal(home.statusCode, 302);
-  assert.equal(home.headers.location, "/login");
+  assert.equal(home.statusCode, 200);
+  assert.match(home.body, /Explore games/);
+  assert.doesNotMatch(home.body, /library\.js|id="library"/);
+  assert.equal(home.headers["content-security-policy"], (await t.app.inject({ url: "/login" })).headers["content-security-policy"]);
+  assert.equal(home.headers["cross-origin-embedder-policy"], "require-corp");
   assert.equal((await t.app.inject({ url: `/play/${romId}` })).headers.location, "/login");
   const loginPage = await t.app.inject({ url: "/login" });
   assert.equal(loginPage.statusCode, 200);
@@ -168,6 +172,15 @@ test("public endpoints and page redirects", async () => {
   assert.equal((await t.app.inject({ url: m[1].replace("/js/login.js", "/pages/login.html") })).statusCode, 404);
   // HTML is never served by the static handler (would bypass the auth redirect).
   assert.equal((await t.app.inject({ url: "/pages/index.html" })).statusCode, 404);
+});
+
+test("signed in, the front door is the shelf and the arcade knows who is asking", async () => {
+  const { cookie } = await login(t, "alice");
+  const shelf = await t.app.inject({ url: "/", headers: { cookie } });
+  assert.match(shelf.body, /id="library"/);
+  assert.match((await t.app.inject({ url: "/arcade", headers: { cookie } })).body, /<body data-member /);
+  assert.doesNotMatch((await t.app.inject({ url: "/arcade" })).body, /<body data-member /);
+  assert.doesNotMatch((await t.app.inject({ url: "/arcade", headers: { cookie: "qikade_session=garbage" } })).body, /<body data-member /);
 });
 
 test("player page is cross-origin isolated", async () => {

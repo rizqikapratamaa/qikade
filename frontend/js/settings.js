@@ -22,6 +22,8 @@ export const DEFAULTS = Object.freeze({
   "library.sort": "az", // az | recent
   "library.view": "shelf", // shelf | stack
   favourites: [], // ROM ids
+  "arcade.name": "", // nickname offered again on the arcade page
+  "arcade.buddy": 0, // 0 - 7
   // scaling.<system>: fit | integer | stretch (default fit)
 });
 

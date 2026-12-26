@@ -14,6 +14,11 @@ so a game continues on any device.
   support, and installation as a web app.
 - **Invite-only:** accounts are created on the server with a CLI. There is no signup page.
 - **No ROMs, BIOS files or cover art are included.** You provide your own dumps.
+- **Front door:** a visitor without an account sees a home page that leads to the arcade. Signed in,
+  you get your shelf, with tabs for Arcade and Console.
+- **Arcade:** at `/arcade`, anyone can play Seven Lamps, an original card game for 2 to 8, with chat.
+  No account: one player creates a room and shares its invite code. Rooms and chat are kept in memory
+  only and are never stored.
 
 ## How saves work
 

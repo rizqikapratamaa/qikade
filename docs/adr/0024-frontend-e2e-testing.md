@@ -80,3 +80,5 @@ of `npm test`, together with the backend tests.
   technique, CDP touch, and the skip matrix.
 - 2026-12-24: added e2e tests for a real save conflict and the kept save (ADR-0026), the short phone bar with Pause, and the library's offline and no-results pages; added `frontend/test/sync.test.js`.
 - 2026-12-24 (shelf and shell): specs rewritten for the new screens, and new ones for slots with Undo, Continue, favourites, a failed game download and overlapping phone keys. The audio flag was added.
+- 2026-12-26: added `e2e/arcade.spec.js` (two guests create, join, chat and play a round) and `frontend/test/arcade-cards.test.js`. The new spec has not been run yet.
+- 2026-12-26: `e2e/arcade.spec.js` follows the shelf and game dialog and covers the guest front door; `app.spec.js` checks the library tabs (ADR-0028). Not run yet.

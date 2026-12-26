@@ -33,9 +33,10 @@
       <label>Password
         <input name="password" type="password" autocomplete="current-password" required maxlength="1024">
       </label>
-      <p id="login-error" class="err" role="alert"></p>
-      <button type="submit" class="btn power"><i class="led"></i><span id="login-word">Power on</span></button>
+      <p id="login-error" class="err" data-error role="alert"></p>
+      <button type="submit" class="btn power"><i class="led"></i><span data-word>Power on</span></button>
       <p class="fine">Invite only. Ask the shelf owner for an account.</p>
+      <p class="fine"><a class="arcade-link" href="/arcade">Back to the arcade</a></p>
     </form>
   </main>
   <script type="module" src="/js/login.js"></script>

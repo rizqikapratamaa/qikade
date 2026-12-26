@@ -100,6 +100,9 @@ test("a wrong password says so, and signing in leaves the belt behind", async ({
 test("library renders shelves and cartridges are keyboard focusable", async ({ page }) => {
   const errors = watchConsole(page);
   await login(page);
+  const tabs = page.getByRole("navigation", { name: "Sections" });
+  await expect(tabs.getByRole("link", { name: "Console" })).toHaveAttribute("aria-current", "page");
+  await expect(tabs.getByRole("link", { name: "Arcade" })).toHaveAttribute("href", "/arcade");
   const carts = page.locator(".cart");
   expect(await carts.count()).toBeGreaterThan(0);
   await carts.first().focus();

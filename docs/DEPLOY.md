@@ -211,6 +211,11 @@ With Docker: `cd deploy && docker compose -f docker-compose.dev.yml up`, then op
   `docker exec caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`, then
   `docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`.
 
+The home page (`/`, ADR-0028) and the arcade (`/arcade`, ADR-0027) are open to anyone who can reach
+the site, with no account. The arcade's rooms
+and chat live in memory, so a redeploy ends every table. Its per-IP limits depend on the
+`X-Forwarded-For` line above.
+
 Update and redeploy:
 
 ```bash

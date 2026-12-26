@@ -79,3 +79,4 @@ desktop want different layouts and control sizes.
 - 2026-11-30: added `speed.ff` (fast-forward 2×/3×/4×) and `video.upscale` (graphics upscaling via EmulatorJS' bundled shaders) to the settings dialog.
 - 2026-11-30: `frontend/audio/silence.wav` (generated silence, no game audio) is the one audio file, used only by `audio-unlock.js` on old iOS Safari (ADR-0021). UI sounds stay synthesized.
 - 2026-12-24 (shelf and shell): settings in four groups, the manual, and the keys `shell`, `library.sort`, `library.view`, `favourites` and `hint.manual`. `state.slot` is no longer used (ADR-0014); an old value in storage is ignored.
+- 2026-12-26: added `arcade.name` and `arcade.buddy`, the nickname and character offered again on the arcade page (ADR-0027).

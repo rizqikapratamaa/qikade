@@ -50,6 +50,30 @@
   --sys-gba: #8f7cff; --sys-gb: #a7b84a; --sys-gbc: #2ec4b6; --sys-nes: #e0573d; --sys-snes: #c46bd6;
   --sys-genesis: #4f7be8; --sys-nds: #5cc8f0; --sys-n64: #f2a93b; --sys-psx: #9aa3b5;
 
+  /* arcade: a lit card table. The same in both themes, like paper (ADR-0027) */
+  --c-felt: #2c1d4a;
+  --c-felt-2: #221637;
+  --c-felt-line: #7a5f9e;
+  --c-felt-ink: #f3ecdf;
+  --c-felt-ink-2: #d6cbea;
+  --c-felt-bad: #ff8d98;
+  --c-felt-ok: #74e0a2;
+  --c-paper-danger: #a51526;
+  --sh-felt: inset 0 0 60px rgba(0, 0, 0, 0.55);
+  --c-rim: #5d4835;
+  --c-rim-low: #211812;
+  --c-lamp: #ffd27a;
+  --c-lamp-ink: #2a1b00;
+  --c-lamp-low: #a57f33;
+  --c-go: #ff6a3d;
+  --c-go-ink: #1d0d06;
+  --c-go-low: #9c3a1c;
+  --c-card-ink: #17121f;
+  --card-0: #d8d0c4; --card-1: #ff8a70; --card-2: #ffb457; --card-3: #b3a4ff; --card-4: #c9dc70;
+  --card-5: #eaa2ee; --card-6: #93b0ff; --card-7: #55ddcc; --card-8: #8fdcf8; --card-9: #ffa291;
+  --card-10: #ffd27a; --card-11: #c2b4ff; --card-12: #74e6b6;
+  --card-boost: #ff6a3d; --card-lock: #5cc8f0; --card-surge: #eaa2ee; --card-fuse: #ffd27a;
+
   /* paper: the same in both themes, because a printed label does not change with the lights */
   --c-paper: #f3ecdf;
   --c-paper-ink: #231c16;

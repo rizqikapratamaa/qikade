@@ -150,6 +150,8 @@ export class LoginBackoff {
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const PUBLIC_API = new Set(["POST /api/auth/login"]);
+/** Guest routes: they check their own per-seat token (arcade.ts). CSRF still applies. */
+const PUBLIC_PREFIX = "/api/arcade/";
 
 export function registerAuth(app: FastifyInstance, db: DB, config: Config) {
   const backoff = new LoginBackoff();
@@ -163,14 +165,14 @@ export function registerAuth(app: FastifyInstance, db: DB, config: Config) {
     }
   });
 
-  // Every /api route except login requires a session. Decide on the route the router matched, not on
-  // the raw URL: the router decodes %xx, so "/%61pi/library" runs the /api/library handler. The raw
-  // prefix still covers unknown /api paths, which match no route.
+  // Every /api route requires a session, except login and the guest arcade (ADR-0027). Decide on the
+  // route the router matched, not on the raw URL: the router decodes %xx, so "/%61pi/library" runs the
+  // /api/library handler. The raw prefix still covers unknown /api paths, which match no route.
   app.addHook("onRequest", async (request, reply) => {
     request.user = authenticate(db, config, request, reply);
     const route = request.routeOptions.url;
     if (!route?.startsWith("/api/") && !request.url.startsWith("/api/")) return;
-    if (route && PUBLIC_API.has(`${request.method} ${route}`)) return;
+    if (route && (PUBLIC_API.has(`${request.method} ${route}`) || route.startsWith(PUBLIC_PREFIX))) return;
     if (!request.user) return reply.code(401).send({ error: "unauthorized" });
   });
 

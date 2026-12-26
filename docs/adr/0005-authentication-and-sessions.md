@@ -52,10 +52,13 @@ must be at least 8 characters.
   sign users out.
 - Expired sessions are deleted when they are presented.
 
-**Auth gate:** an `onRequest` hook resolves the session for every request. Any URL starting with
-`/api/` requires a user, except `POST /api/auth/login`; that includes unknown `/api` paths, which get
-401 rather than 404. `/healthz` is public. Pages (`/`, `/play/:id`) redirect anonymous users to
-`/login`; `/login` redirects signed-in users to `/`.
+**Auth gate:** an `onRequest` hook resolves the session for every request. A request whose **matched
+route** (`request.routeOptions.url`) or raw URL starts with `/api/` requires a user, except
+`POST /api/auth/login` and the routes under `/api/arcade/` (ADR-0027); that includes unknown `/api`
+paths, which get 401 rather than 404. The gate must decide on the matched route, never on the raw URL
+alone: the router decodes `%xx`, so `/%61pi/...` reaches an `/api/...` handler. `/healthz`,
+`/arcade` and `/` are public; a guest at `/` gets the home page, never the library (ADR-0028).
+`/play/:id` redirects anonymous users to `/login`; `/login` redirects signed-in users to `/`.
 
 **Admin:** `is_admin` only gates `POST /api/admin/rescan` (`requireAdmin`).
 
@@ -85,3 +88,5 @@ backoff, logout, expiry, sliding expiry, the anonymous-access sweep, admin-only 
 
 - 2026-11-30: created.
 - 2026-11-30: added `save:import` to the CLI. It imports a battery save from another emulator for a user, through `SaveStore.put` (atomic write, ETag, backup of a replaced save). It refuses to replace an existing cloud save without `--force`. See ADR-0010.
+- 2026-12-26: **security fix.** The gate compared the raw URL with `/api/`, but the router decodes percent-escapes, so anonymous requests such as `/%61pi/roms/:id/file/…` reached the handler and were served ROM and BIOS files. It now decides on the matched route; `auth.test.ts` retries every route with encoded prefixes. Also added the public `/api/arcade/` prefix (ADR-0027).
+- 2026-12-26: `/` no longer redirects guests to `/login`; it serves them a public home page with nothing from the shelf (ADR-0028). No API rule changed.

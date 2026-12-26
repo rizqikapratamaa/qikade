@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121016">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Qikade">
+  <title>Arcade · Qikade</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="preload" href="/fonts/chakra-petch-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/carts.css">
+  <link rel="stylesheet" href="/css/arcade.css">
+  <link rel="stylesheet" href="/css/login.css">
+</head>
+<body class="arcade-page">
+  <header class="ar-top">
+    <a class="wordmark" href="/" aria-label="Qikade home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path class="mark-body" d="M7 4h13l5 5v17a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V4z"/><rect class="mark-label" x="10" y="8" width="11" height="8.5" rx="1.2"/><path class="mark-grip" d="M11.5 21.5v3M14.5 21.5v3M17.5 21.5v3M20.5 21.5v3" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <span>Qikade</span>
+    </a>
+    <!-- the server marks the body with data-member for a signed-in visitor (ADR-0028) -->
+    <nav class="sections member-only" id="ar-nav" aria-label="Sections">
+      <a href="/arcade" aria-current="page">Arcade</a>
+      <a href="/">Console</a>
+    </nav>
+    <span class="ar-space"></span>
+    <p class="ar-room" id="room-bar" hidden></p>
+    <button type="button" class="btn" id="rules-btn" aria-label="How to play" hidden><span class="long">How to play</span><span class="short" aria-hidden="true">?</span></button>
+    <button type="button" class="btn" id="chat-toggle" hidden aria-expanded="false" aria-controls="chat">Chat<span class="badge" id="chat-badge" hidden></span></button>
+    <button type="button" class="btn" id="leave" hidden>Leave</button>
+    <a class="btn pri guest-only" id="login-link" href="/login" data-login>Log in</a>
+    <button type="button" class="btn member-only" id="account" aria-haspopup="dialog" hidden>Account</button>
+  </header>
+
+  <div class="ar-body">
+    <main id="view">
+      <!-- ---------- the shelf ---------- -->
+      <section id="home" class="front">
+        <div class="front-top">
+          <h1>Arcade</h1>
+          <form class="invite-bar" id="bar-form" novalidate>
+            <label for="bar-code">Got an invite code?</label>
+            <input id="bar-code" class="code-field" placeholder="K7Q-4MD" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false">
+            <button type="submit" class="key go small">Join</button>
+          </form>
+        </div>
+        <div class="arcade-shelf">
+          <div class="stand stand-box">
+            <button type="button" class="box-link" id="box-play" aria-label="Play Seven Lamps"></button>
+            <span class="stand-cap">Seven Lamps</span>
+          </div>
+          <div class="stand stand-info">
+            <div class="info-card">
+              <h2>Seven Lamps</h2>
+              <p>Push your luck: draw for more points, but never the same number twice.</p>
+              <ul><li>2 to 8 players</li><li>Table chat</li></ul>
+              <div class="info-acts">
+                <button type="button" class="key go" id="play">Play</button>
+                <button type="button" class="key felt-key" id="shelf-rules">How to play</button>
+              </div>
+            </div>
+          </div>
+          <div class="stand stand-props" aria-hidden="true"><div class="props" id="props"></div></div>
+        </div>
+        <p class="console-note guest-only">Looking for your console games? <a href="/login" data-login>Log in</a> and your shelves appear here.</p>
+      </section>
+
+      <!-- ---------- lobby ---------- -->
+      <section id="lobby" class="lobby" hidden aria-label="Lobby">
+        <div class="invite">
+          <div class="invite-code">
+            <h1>Your invite code</h1>
+            <p id="lobby-code"></p>
+          </div>
+          <div class="invite-acts">
+            <button type="button" class="key go small" id="copy-code">Copy code</button>
+            <button type="button" class="stub-btn" id="copy-link">Copy invite link</button>
+          </div>
+        </div>
+        <div class="round-table">
+          <div class="felt" aria-hidden="true"><span class="bulbs" data-bulbs="36"></span></div>
+          <ul class="seats" id="lobby-seats"></ul>
+          <div class="lobby-mid">
+            <div class="target">
+              <span id="target-label">Play to</span>
+              <div class="targets" id="targets" role="radiogroup" aria-labelledby="target-label"></div>
+            </div>
+            <button type="button" class="key go" id="start">Start game</button>
+          </div>
+        </div>
+        <p class="hint" id="lobby-hint"></p>
+      </section>
+
+      <!-- ---------- table ---------- -->
+      <section id="table" class="table" hidden aria-label="Game table">
+        <div class="ring" id="ring">
+          <div class="opps" id="opps"></div>
+          <div class="center">
+            <div class="felt" aria-hidden="true"><span class="bulbs" data-bulbs="32"></span></div>
+            <div class="center-in">
+              <div class="piles">
+                <figure><span class="card card-l card-back" aria-hidden="true"></span><figcaption id="deck-left"></figcaption></figure>
+                <figure><span id="last-card"></span><figcaption>last drawn</figcaption></figure>
+              </div>
+              <div class="status" role="status">
+                <b id="head"></b>
+                <span id="detail"></span>
+                <span id="clock" class="clock"></span>
+              </div>
+              <div class="picks" id="picks"></div>
+            </div>
+          </div>
+        </div>
+        <div class="tray">
+          <div class="me">
+            <div id="me-who" class="me-who"></div>
+            <div class="lamps" id="lamps" role="img"></div>
+            <span class="me-note" id="lamp-note"></span>
+          </div>
+          <div class="hand" id="hand"></div>
+          <div class="play">
+            <p>This round <b id="points">0</b></p>
+            <div class="play-keys">
+              <button type="button" class="key go" id="draw">Draw</button>
+              <button type="button" class="key bank" id="bank">Bank</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- results ---------- -->
+      <section id="results" class="results" hidden aria-label="Results">
+        <div class="lamps big" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></div>
+        <h1 id="res-title"></h1>
+        <p id="res-sub"></p>
+        <ol class="podium" id="podium"></ol>
+        <div class="res-acts">
+          <button type="button" class="key go" id="next"></button>
+          <p id="res-wait"></p>
+        </div>
+      </section>
+    </main>
+
+    <aside id="chat" class="chat" hidden aria-label="Room chat">
+      <header><h2>Chat</h2><button type="button" class="btn" id="chat-close">Close</button></header>
+      <ol id="chat-log" aria-live="polite"></ol>
+      <div class="quick" id="quick"></div>
+      <form id="chat-form">
+        <label class="sr-only" for="chat-text">Message</label>
+        <input id="chat-text" maxlength="200" placeholder="Say something" autocomplete="off">
+        <button type="submit" class="btn pri">Send</button>
+      </form>
+    </aside>
+  </div>
+  <dialog class="dialog game" id="game" aria-labelledby="game-title">
+    <div class="game-box" id="game-box"></div>
+    <form id="join-form" class="game-form" novalidate>
+      <h2 id="game-title">Seven Lamps</h2>
+      <p class="game-lead">Draw or bank. A repeated number loses the round.</p>
+      <button type="button" class="key felt-key small game-rules" id="game-rules">How to play</button>
+      <label for="nick">Nickname</label>
+      <input id="nick" name="nick" class="nick-field" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="Your name">
+      <span id="buddy-label" class="t-label">Pick your buddy</span>
+      <div class="buddies" id="buddies" role="radiogroup" aria-labelledby="buddy-label"></div>
+      <p class="t-err" id="join-error" role="alert"></p>
+      <button type="button" class="key go" id="create">Create a room</button>
+      <div class="by-code">
+        <label class="sr-only" for="code">Invite code</label>
+        <input id="code" name="code" class="code-field" placeholder="Invite code" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <button type="submit" class="key quiet small" id="join">Join with code</button>
+      </div>
+    </form>
+    <button type="button" class="game-close" id="game-close" aria-label="Close">×</button>
+  </dialog>
+  <script type="module" src="/js/arcade.js"></script>
+</body>
+</html>

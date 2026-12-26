@@ -53,6 +53,7 @@ phone every dropped frame shows. Accessibility requires respecting reduced-motio
   dot (320 ms) and navigates to `/?from=<romId>`. The library scrolls that cartridge into view, plays a
   short drop onto the shelf and focuses it.
 - **Login:** the belt moves with one 80 s linear `transform` loop.
+- **Home and "How to play" (ADR-0028):** these loop while open, with `transform` and `opacity` only.
 - **Cross-document view transitions need a shared browsing context group**, so every page sends
   COOP/COEP (ADR-0007 changelog).
 - **Micro-interactions:** buttons nudge down on press, toasts slide in and out, the menu and dialogs
@@ -97,3 +98,5 @@ phone every dropped frame shows. Accessibility requires respecting reduced-motio
   generated console slot; the view-transition name moved from the cartridge body to `.launch-flash`.
   No new assets: the console is CSS only.
 - 2026-12-24 (shelf and shell): the launch is 620 ms instead of about 1.3 s and ends on the boot screen that the player page continues with; the power-on flash and the `game-stage` view-transition name are gone. The picture opens and folds as a line. The saving pulse on the light was removed.
+- 2026-12-26: the arcade's front page has one looping animation, the marquee bulbs (ADR-0027), stopped by reduced motion. The player page is unchanged.
+- 2026-12-26: the arcade's marquee is gone; the guest home page and the rules dialog loop instead (ADR-0028). The player page is unchanged.

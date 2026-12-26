@@ -41,7 +41,8 @@ Request flow for playing a game:
 same code path; NDS, N64 and PS1 mapped but disabled (ADR-0008, ADR-0025).
 
 **Non-goals, which must stay out unless a new ADR says otherwise:** server-side emulation or video
-streaming (see ADR-0025 for how it could be added), public signup, payments, social features, ROM
+streaming (see ADR-0025 for how it could be added), public signup, payments, social features beyond the
+arcade's table chat (ADR-0027), ROM
 downloading or scraping, and bundling any ROM, BIOS, commercial cover art, console logo or brand
 name. Nothing copyrighted goes into the repo.
 
@@ -81,3 +82,4 @@ name. Nothing copyrighted goes into the repo.
 - 2026-11-30: `.gitignore` no longer ignores `*.md`, because the Genesis ROM extension rule hid
   `docs/adr/` and `AGENTS.md`. ROMs are kept out of git by `data/` being ignored and by the other
   extension rules.
+- 2026-12-26: added the arcade (ADR-0027): guests without accounts play a card game with chat, held in memory. Narrows the "social features" non-goal; nothing about ROMs or saves is open to them.

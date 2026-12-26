@@ -41,7 +41,7 @@ export async function postJson(url, json, opts = {}) {
 
 export async function logout() {
   await request("/api/auth/logout", { method: "POST", redirectOn401: false }).catch(() => {});
-  location.href = "/login";
+  location.href = "/"; // signed out, the front door is the home page
 }
 
 export function el(tag, attrs = {}, ...children) {

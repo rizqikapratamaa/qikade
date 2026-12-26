@@ -60,3 +60,4 @@ default) trusts nothing.
 ## Changelog
 
 - 2026-11-30: created.
+- 2026-12-26: no rule changed. The anonymous arcade routes (ADR-0027) are under the same CSRF hook, and their per-IP limits rely on `TRUST_PROXY` giving the real client address.

@@ -33,18 +33,32 @@ that is away, for the shelf and for one game;
 **DS touch** (desktop mouse, and Pixel touch through CDP) landing on the right DS pixel; and **DS
 multi-touch** (D-pad held plus a screen tap).
 
+### Arcade (ADR-0027)
+
+`e2e/arcade.spec.js`: two guests meet by invite code, chat and play a round; a guest goes from the home
+page to the arcade and reads the rules. `backend/test/lamps.test.ts`
+covers the rules; `arcade.test.ts` covers guest access, seat tokens, the live stream, limits, timeouts
+and that chat is written nowhere.
+
+By hand, on the real server: open `/arcade` on two devices, create a room on one, join with the code on
+the other, send a message, and leave the table idle for two minutes. The stream must stay connected
+through Caddy and Cloudflare, and messages must arrive at once.
+
+The front door (ADR-0028), signed out and then signed in: `/` shows the home page and then the shelves;
+`/arcade` shows Log in and then the two tabs; signing out returns to the home page.
+
 ### Backend (`backend/test/`)
 
-32 `node:test` tests (run through `tsx`) cover:
+`node:test` tests (run through `tsx`) cover:
 
 - **Auth:** login success with hardened cookie flags and only a token hash stored; case-insensitive
   usernames; wrong password and unknown user (401); 5/min/IP rate limit (6th attempt → 429);
   per-username backoff; logout; expired sessions rejected and deleted; sliding expiry; insecure-cookie
   config only for localhost.
 - **CSRF:** a missing `X-Qikade` header, a wrong `Origin` or a missing `Origin` → 403, login included.
-- **Anonymous access:** every `/api` route (and unknown `/api` paths) → 401; pages redirect to
-  `/login`; HTML is never served by the static handler; security headers are present; the player page
-  is cross-origin isolated and is the only page with `'unsafe-eval'`.
+- **Anonymous access:** every `/api` route (and unknown `/api` paths) → 401; `/` shows the home page
+  and `/play` redirects to `/login`; HTML is never served by the static handler; security headers are
+  present; the player page is cross-origin isolated and is the only page with `'unsafe-eval'`.
 - **Library:** sha1 content hashing (streamed, file > 1 chunk); title derivation; only enabled systems
   listed; incremental rescans; rename keeps id and title; removed files disappear; admin-only rescan.
 - **ROM download:** full body, `bytes=a-b`, open-ended and suffix ranges, 416, HEAD with the correct

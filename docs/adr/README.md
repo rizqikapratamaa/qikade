@@ -87,6 +87,13 @@ Statuses: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by ADR-NNNN`
 | [0024](0024-frontend-e2e-testing.md) | Frontend testing: unit tests and Playwright e2e | Accepted | `e2e/`, `frontend/test/`, `playwright.config.js` |
 | [0025](0025-phase-2-extension-points.md) | Phase 2 extension points: TOTP, streaming | Proposed | `backend/src/auth.ts`, `SYSTEMS` |
 
+### Arcade
+
+| ADR | Title | Status | Areas |
+| --- | --- | --- | --- |
+| [0027](0027-arcade-guest-card-games.md) | The arcade: guest card games with invite codes and unsaved chat | Accepted | `backend/src/arcade.ts`, `lamps.ts`, `frontend/js/arcade*.js`, `arcade.css` |
+| [0028](0028-front-door-home-and-sections.md) | The front door: a public home page, Arcade and Console sections | Accepted | `frontend/pages/home.html`, `home.js`, `login-form.js`, `how-to-play.js`, `app.ts` |
+
 ## Quick map: "I want to change X, which ADRs apply?"
 
 - **Login, sessions, users, CLI:** 0005, 0006, 0007
@@ -98,3 +105,4 @@ Statuses: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by ADR-NNNN`
 - **Docker, Caddy, env vars, backups:** 0015, 0016
 - **Tests:** 0017, 0024
 - **Settings, sounds:** 0023
+- **The arcade, or anything anonymous visitors can reach:** 0027, 0028, 0005, 0006

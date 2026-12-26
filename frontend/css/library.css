@@ -553,6 +553,11 @@
   .library-page .menu .only-s {
     display: flex;
   }
+  /* Arcade | Console takes the second row, the search field the third. */
+  .top .sections {
+    order: 2;
+    flex: 1 1 100%;
+  }
   .search {
     display: none;
     order: 3;

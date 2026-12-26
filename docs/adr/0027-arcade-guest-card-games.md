@@ -1,0 +1,123 @@
+# ADR-0027: The arcade: guest card games with invite codes and unsaved chat
+
+- **Status:** Accepted
+- **Date:** 2026-12-26
+- **Related:** ADR-0002, ADR-0003, ADR-0005, ADR-0006, ADR-0007, ADR-0019, ADR-0020, ADR-0028
+
+## Context
+
+The owner wants a casual arcade next to the shelf: a push-your-luck card game for friends, with chat,
+that people can use **without an account**, joining another player's table with an invitation code.
+Chat must not be stored in the database.
+
+This is the first part of Qikade that anonymous people on the internet can use. ADR-0002 listed social
+features as a non-goal "unless a new ADR says otherwise"; this is that ADR. It touches nothing about
+ROMs, BIOS files or saves.
+
+The game, **Seven Lamps**, is our own: own name, art, card names and code. It uses the general
+push-your-luck idea (draw or bank, a repeated number loses the round), which other published games
+also use. No other game's name, art or text may be added to the repo.
+
+## Decision
+
+**Pages and routes.** `GET /arcade` is a public page. Everything under `/api/arcade/` is public: it is
+the only prefix besides `POST /api/auth/login` that the auth gate lets through (ADR-0005). The CSRF
+hook (ADR-0006) still applies to every POST.
+
+| Route | Who | Limit per IP per minute |
+| --- | --- | --- |
+| `POST /api/arcade/rooms` `{name, buddy}` → `{code, seat, token}` | anyone | 10 |
+| `POST /api/arcade/rooms/:code/join` `{name, buddy}` → `{code, seat, token}` | anyone | 20 |
+| `GET /api/arcade/rooms/:code/events` (event stream) | seat | 60 |
+| `POST /api/arcade/rooms/:code/action` `{type, value?}` | seat | 600 |
+| `POST /api/arcade/rooms/:code/chat` `{text}` | seat | 240 |
+
+**State lives in memory only.** Rooms, hands, scores and chat are plain objects in the server process.
+They must never be written to SQLite, to a file or to a log. A room keeps its last 50 messages so that
+a reload can show them; they are gone when the room is dropped or the server restarts. Request bodies
+are not logged, and the logger redacts `x-arcade-token`.
+
+**Seats, not accounts.** Creating or joining returns a random 24-byte seat token. The server keeps only
+its SHA-256 and compares in constant time. The browser holds it in `sessionStorage` (one seat per tab)
+and sends it in the `x-arcade-token` header, never in a URL. A wrong token and a missing room get the
+same 401, so only the join route (limit 20/min) reveals whether a code exists.
+
+**Codes.** 6 characters from 31 (no `0 O 1 I L`), made with `crypto.randomInt`. An invite link is
+`/arcade#CODE`: a fragment is not sent to the server, so the link itself does not reach access logs.
+The API paths do carry the code, so it appears in request logs once a player uses it.
+
+**The server is the referee.** It shuffles (`crypto.randomInt`), holds the deck and applies every rule.
+Snapshots carry only the deck's size. The browser decides nothing in a game; the only rules it holds
+are the practice hand in "How to play" (ADR-0028).
+
+**Transport.** Server-sent events read with `fetch` (so the token can be a header), plus POSTs. No new
+dependency and no WebSocket. Every change sends each seat a full snapshot; a ping comment goes out
+every 20 s because Cloudflare closes a quiet connection after 100 s. A second connection for a seat
+replaces the first, which is told (`{type: "replaced"}`) so that it does not reconnect.
+
+**Limits.** 8 seats a room; 200 rooms in all; 5 open rooms per creating address; names 16 and messages
+200 characters, with control and direction-override characters removed; 5 messages per seat per 5 s.
+An empty room is dropped after 2 minutes if nobody ever connected, otherwise after 10 minutes. A lobby
+seat that stops connecting is freed after 2 minutes.
+
+**Nobody can stall a table.** The server banks for the player whose turn it is after 45 s, or 15 s if
+they are not connected. Nobody can join a game that has started; "Play again" returns to the lobby.
+
+**The rules.** 94 cards: `n` copies of each number 1-12, one 0, boosts `+2 +4 +6 +8 +10 x2`, and three
+each of Lock (a player must bank), Surge (a player draws three) and Spare fuse (absorbs one repeat). A
+repeated number blows the player's round. Seven different numbers end the round for everyone and add
+15. A game ends when one player leads at or past 100, 200 or 300.
+
+**Interface.** Own page and stylesheet, plain ES modules. The front of the page is a shelf with the
+game's box; choosing it opens a dialog with the nickname, the buddy, "Create a room" and "Join with
+code" (an invite link opens it too). Player names and chat reach the DOM only as text nodes. Card and
+buddy drawings are original constant SVG paths. The nickname and buddy are remembered per device
+(ADR-0023). The only looping animations are the pictures in the rules dialog; the reduced-motion rules
+in `base.css` stop them.
+
+## Alternatives considered
+
+- **WebSocket (`@fastify/websocket`):** a new dependency for traffic that is small and mostly one way.
+- **`EventSource`:** cannot send a header, so the token would be in the URL and in logs.
+- **Polling:** slower to react and more requests.
+- **Storing rooms or chat in SQLite:** would survive a redeploy, but the owner does not want chat kept.
+- **Requiring an account:** friends would have to be invited to the whole shelf to play cards.
+
+## Consequences
+
+- A restart or redeploy ends every table. Acceptable for a casual game.
+- The server must stay a single process; two would each have their own rooms.
+- Anyone who finds the site can create rooms. There is no moderation, report or ban: a room is private
+  to whoever has its code, and the host cannot remove a player. The caps above bound memory use, but
+  many addresses together could fill all 200 rooms and block new ones until they expire.
+- Per-IP limits are only as good as the client address. Behind a proxy, `TRUST_PROXY` must yield the
+  real one (ADR-0006, `docs/DEPLOY.md`); if every request seems to come from the proxy, all visitors
+  share the limits, including 5 open rooms in total.
+- Chat is not private from whoever runs the server: it passes through memory in the clear.
+- Relaxing the auth gate for another prefix, or storing any of this state, needs its own ADR.
+
+## Where it lives
+
+- `backend/src/lamps.ts`: the rules (no network)
+- `backend/src/arcade.ts`: rooms, seats, chat, timers and routes
+- `backend/src/auth.ts`: `PUBLIC_PREFIX`
+- `backend/src/app.ts`: the `/arcade` page, route registration, log redaction
+- `frontend/pages/arcade.html`, `frontend/css/arcade.css`, arcade tokens in `frontend/css/tokens.css`
+- `frontend/js/arcade.js` (page), `frontend/js/arcade-cards.js` (drawings, wording, stream parser)
+- `frontend/js/arcade-art.js` (cards, buddies, the box), `frontend/js/how-to-play.js`
+- Ways in: the home page, the Arcade tab in the library and the link on `/login` (ADR-0028)
+
+## How to verify
+
+- `backend/test/lamps.test.ts`: scoring, each action card, and 300 random games in which no card is
+  lost or duplicated.
+- `backend/test/arcade.test.ts`: guest access, CSRF, seat tokens, the live stream, turn checks, limits,
+  timeouts, and that a chat message appears nowhere under the data folder.
+- `backend/test/auth.test.ts`: every other `/api` route still refuses anonymous requests.
+- `frontend/test/arcade-cards.test.js`; `e2e/arcade.spec.js`: two guests play a round.
+
+## Changelog
+
+- 2026-12-26: created, together with the implementation. Not yet run: `e2e/arcade.spec.js`, and the
+  event stream through the production Caddy and Cloudflare.
+- 2026-12-26: the front page became a shelf with a game dialog and in-game rules (ADR-0028); the marquee is gone. Corrected: room codes do appear in API paths in request logs.
