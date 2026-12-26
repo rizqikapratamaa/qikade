@@ -163,12 +163,14 @@ export function registerAuth(app: FastifyInstance, db: DB, config: Config) {
     }
   });
 
-  // Every /api route except login requires a session. Runs for unknown /api paths too.
+  // Every /api route except login requires a session. Decide on the route the router matched, not on
+  // the raw URL: the router decodes %xx, so "/%61pi/library" runs the /api/library handler. The raw
+  // prefix still covers unknown /api paths, which match no route.
   app.addHook("onRequest", async (request, reply) => {
     request.user = authenticate(db, config, request, reply);
-    const url = request.url.split("?")[0];
-    if (!url.startsWith("/api/")) return;
-    if (PUBLIC_API.has(`${request.method} ${url}`)) return;
+    const route = request.routeOptions.url;
+    if (!route?.startsWith("/api/") && !request.url.startsWith("/api/")) return;
+    if (route && PUBLIC_API.has(`${request.method} ${route}`)) return;
     if (!request.user) return reply.code(401).send({ error: "unauthorized" });
   });
 

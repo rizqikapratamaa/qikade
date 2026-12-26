@@ -132,6 +132,13 @@ test("every /api route rejects anonymous access", async () => {
     const res = await t.app.inject({ method: method as never, url, headers: CSRF, payload: method === "PUT" ? Buffer.from("x") : undefined });
     assert.equal(res.statusCode, 401, `${method} ${url} -> ${res.statusCode}`);
   }
+  // The router decodes %xx before matching, so an encoded prefix must not slip past the gate.
+  for (const [method, url] of routes.filter(([, u]) => u !== "/api/does-not-exist")) {
+    for (const encoded of [url.replace("/api/", "/%61pi/"), url.replace("/api/", "/a%70%69/")]) {
+      const res = await t.app.inject({ method: method as never, url: encoded, headers: CSRF, payload: method === "PUT" ? Buffer.from("x") : undefined });
+      assert.equal(res.statusCode, 401, `${method} ${encoded} -> ${res.statusCode}`);
+    }
+  }
   // A garbage cookie is the same as none.
   const res = await t.app.inject({ url: "/api/library", headers: { cookie: "qikade_session=garbage" } });
   assert.equal(res.statusCode, 401);
