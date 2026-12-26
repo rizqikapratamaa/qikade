@@ -121,3 +121,4 @@ in `base.css` stop them.
 - 2026-12-26: created, together with the implementation. Not yet run: `e2e/arcade.spec.js`, and the
   event stream through the production Caddy and Cloudflare.
 - 2026-12-26: the front page became a shelf with a game dialog and in-game rules (ADR-0028); the marquee is gone. Corrected: room codes do appear in API paths in request logs.
+- 2026-12-26: deployed. The event stream was checked through the production Caddy and Cloudflare: it stayed open through 130 s of idling and a chat message arrived in 0.2 s. `e2e/arcade.spec.js` is still not run.
