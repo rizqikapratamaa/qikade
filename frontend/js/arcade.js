@@ -1,13 +1,14 @@
 // The arcade page (ADR-0027): join or create a room, then draw what the server says is on the table.
 // This module decides nothing about the game. Names and chat text only ever reach the DOM as text.
-// The board games and Wolf Moon draw their own tables (tycoon.js, ludo.js, wolf.js).
+// Each game draws its own table (lamps.js, tycoon.js, ludo.js, wolf.js).
 
 import { el, getJson, logout, request } from "./api.js";
 import { buddy, cardNode, gameBox } from "./arcade-art.js";
-import { ACTIONS, BUDDIES, cleanCode, faceOf, headline, noteLine, parseEvents, showCode } from "./arcade-cards.js";
-import { blown, clear, coins, confetti, fireworks, lamp, ring, sparks, zap } from "./fx.js";
+import { BUDDIES, cleanCode, parseEvents, showCode } from "./arcade-cards.js";
+import { clear, sparks } from "./fx.js";
 import { duck, music, sfx } from "./game-audio.js";
 import { openRules } from "./how-to-play.js";
+import { createLamps, litSeven } from "./lamps.js";
 import { wireLoginLinks } from "./login-form.js";
 import { createLudo, ludoBoard, ludoBox, ludoLine, ludoStandings } from "./ludo.js";
 import { COLOURS, COLOUR_NAMES, ludoPawn } from "./ludo-board.js";
@@ -32,9 +33,7 @@ let state = null; // the last snapshot
 let stream = null; // AbortController of the live connection
 let deadline = 0;
 let ticking = 0;
-let lastSeq = 0;
 let unread = 0;
-let handKeys = new Set();
 const bubbles = new Map(); // seat id -> { text, timer }
 
 const ERRORS = {
@@ -59,8 +58,6 @@ const ERRORS = {
 const explain = (status, code) => ERRORS[code] || (status === 429 ? "Too many tries. Wait a minute." : "That did not work. Try again.");
 
 // ---------- drawing ----------
-
-const handCards = (p) => [...p.numbers, ...p.boosts, ...(p.fuse ? ["fuse"] : [])];
 
 for (const holder of document.querySelectorAll("[data-bulbs]")) {
   const n = Number(holder.dataset.bulbs);
@@ -262,9 +259,8 @@ function stand(message = "") {
   stream = null;
   seat = state = null;
   remember(null);
-  lastSeq = 0;
-  handKeys = new Set();
   bubbles.clear();
+  lamps.reset();
   tycoon.reset();
   ludo.reset();
   wolf.reset();
@@ -329,7 +325,10 @@ function receive(event) {
     setDeadline(event.msLeft);
     if (voice.room(state)) toast(MIC_CLOSED[state.talk ?? "quiet"]);
     if (state.phase === "lobby" && before && before.phase !== "lobby") clear(); // a new game: a clear table
-    const fresh = state.game === "lamps" ? feed(first) : [];
+    if (state.game === "lamps") {
+      if (state.phase === "lobby") lamps.reset();
+      else lamps.show(state); // before the view is chosen: the table stays until its last card has landed
+    }
     render();
     const won = before?.phase === "playing" && state.phase === "gameOver";
     if (state.game === "tycoon") {
@@ -351,9 +350,6 @@ function receive(event) {
         chatAs(PLAIN_CHAT);
         music(wolf.theme());
       } else wolf.show(state);
-    } else {
-      effects(fresh, before);
-      if (won) celebrate();
     }
   } else if (event.type === "voice") {
     voice.hear(event.from, event.audio);
@@ -397,10 +393,9 @@ $("leave").addEventListener("click", async () => {
   await act("leave");
   stand();
 });
-$("draw").addEventListener("click", () => act("draw"));
-$("bank").addEventListener("click", () => act("bank"));
 $("start").addEventListener("click", () => act("start"));
 $("next").addEventListener("click", () => act(state.phase === "gameOver" ? "again" : "next"));
+const lamps = createLamps({ act, bubble: (id) => bubble(id), log: (text, bad) => addEvent(text, bad), done: () => roundOver() });
 const tycoon = createTycoon({ act, bubble: (id) => bubble(id) });
 const ludo = createLudo({ act, bubble: (id) => bubble(id) });
 const wolf = createWolf({ act, bubble: (id) => bubble(id), log: (text, bad) => addEvent(text, bad), chatAs: (mode) => chatAs(mode) });
@@ -527,6 +522,7 @@ function setDeadline(ms) {
 function tick() {
   const left = deadline ? Math.ceil((deadline - Date.now()) / 1000) : 0;
   const who = state?.pick?.by ?? state?.turn;
+  if (state?.game === "lamps" && lamps.busy()) return void ($("clock").textContent = ""); // the cards are still moving
   $("clock").textContent = left > 0 && left <= 15 ? (who === state.you ? `The table moves on for you in ${left}s` : `Moving on in ${left}s`) : "";
 }
 
@@ -585,90 +581,12 @@ function addEvent(text, bad = false) {
   addLine(el("li", { class: `event ${bad ? "bad" : ""}` }, text));
 }
 
-/** What happened at the table, as quiet lines between the messages. Kept only on this page. */
-function feed(first) {
-  if (!state.round) lastSeq = 0; // back in the lobby: the next game counts from one again
-  const name = (id) => state.players.find((p) => p.id === id)?.name ?? "Someone";
-  const fresh = [];
-  for (const note of state.notes) {
-    if (note.seq <= lastSeq) continue;
-    lastSeq = note.seq;
-    if (!first) fresh.push(note);
-    if (!first && note.kind !== "draw") addLine(el("li", { class: `event ${note.kind === "blown" ? "bad" : ""}` }, noteLine(note, name, state.you)));
-  }
-  return fresh;
-}
-
-// ---------- Seven Lamps: sparks and sound ----------
-
-/** Where a player is on screen: at the table, or on the podium once the round is over. */
-function placeOf(id) {
-  if ($("table").hidden) return document.querySelector(`#podium li[data-player="${id}"] .buddy`);
-  return id === state.you ? $("me-who").querySelector(".buddy") : document.querySelector(`.opp[data-player="${id}"] .buddy`);
-}
-
-function effect(note) {
-  const mine = note.player === state.you;
-  switch (note.kind) {
-    case "draw": {
-      sfx.deal();
-      const card = $("last-card");
-      if (typeof note.card === "number") {
-        if (!mine) return sparks(placeOf(note.player), 8);
-        const me = state.players.find((p) => p.id === state.you);
-        const lit = lampsLit(me);
-        sfx.lamp(lit);
-        sparks(card, 10);
-        return lamp($("lamps").children[lit - 1]);
-      }
-      if (note.card === "x2" || note.card.startsWith("+")) {
-        sfx.boost();
-        return sparks(card, 30, ["#ff6a3d", "#ffd27a", "#fff1cc"]);
-      }
-      sfx.card();
-      return sparks(card, 24, ["#5cc8f0", "#eaa2ee", "#ffd27a"]);
-    }
-    case "blown": {
-      sfx.blown();
-      blown(placeOf(note.player));
-      if (!mine) return;
-      const ringBox = $("ring");
-      ringBox.classList.remove("shake");
-      void ringBox.offsetWidth; // start the shake again
-      return ringBox.classList.add("shake");
-    }
-    case "saved":
-      sfx.zap();
-      return zap(placeOf(note.player));
-    case "bank": {
-      sfx.bank();
-      const many = Math.min(28, 6 + Math.round(note.points / 3));
-      return mine && !$("table").hidden ? coins($("hand"), $("me-who"), many) : coins($("table").hidden ? $("podium") : $("last-card"), placeOf(note.player), many);
-    }
-    case "action": {
-      const target = placeOf(note.target);
-      if (note.card === "lock") return sfx.lock(), ring(target);
-      if (note.card === "surge") return sfx.zap(), zap(target, "#eaa2ee");
-      return sfx.boost(), sparks(target, 30);
-    }
-    case "seven":
-      sfx.seven();
-      fireworks(6);
-      return [...$("lamps").children].forEach((node, i) => setTimeout(() => lamp(node), i * 110));
-  }
-}
-
-/** One after another, so that a deal to the whole table is heard card by card. */
-function effects(notes, before) {
-  notes.forEach((note, i) => setTimeout(() => state?.game === "lamps" && effect(note), 60 + i * 200));
-  const me = state.you;
-  const waiting = (s) => s?.phase === "playing" && (s.pick?.by ?? s.turn) === me;
-  if (waiting(state) && !waiting(before)) setTimeout(() => sfx.turn(), 250 + notes.length * 200);
-  if (before?.phase === "playing" && state.phase === "roundEnd") {
-    const best = [...state.players].sort((a, b) => b.gain - a.gain)[0];
-    if (best?.gain) setTimeout(() => sparks(document.querySelector(`#podium li[data-player="${best.id}"] .pillar`), 40), 700);
-  }
-  if (before?.phase === "playing" && state.phase === "gameOver") confetti(1.5);
+/** Seven Lamps has played a round to its end: on to the podium. */
+function roundOver() {
+  render();
+  if (state.phase === "gameOver") return celebrate();
+  const best = [...state.players].sort((a, b) => b.gain - a.gain)[0];
+  if (best?.gain) setTimeout(() => sparks(document.querySelector(`#podium li[data-player="${best.id}"] .pillar`), 40), 700);
 }
 
 async function say(text) {
@@ -696,7 +614,7 @@ function viewFor() {
   if (!state) return "home";
   if (state.phase === "lobby") return "lobby";
   if (state.game === "wolf") return "wf-table"; // its own phases, and its own ending
-  return state.phase === "playing" ? TABLES[state.game] : "results";
+  return state.phase === "playing" || (state.game === "lamps" && lamps.busy()) ? TABLES[state.game] : "results";
 }
 
 function render() {
@@ -719,7 +637,7 @@ function render() {
     el("span", { class: "long" }, state.round ? `, first to ${state.target}` : ""),
   );
   if (view === "lobby") renderLobby(host);
-  else if (view === "table") renderTable();
+  else if (view === "table") lamps.redraw();
   else if (view === "ty-table") tycoon.redraw();
   else if (view === "lu-table") ludo.redraw();
   else if (view === "wf-table") wolf.redraw();
@@ -797,90 +715,6 @@ function renderLobby(host) {
 
 const bubble = (id) => bubbles.has(id) && el("span", { class: "bubble", "aria-hidden": "true" }, bubbles.get(id).text);
 
-const STATUS = { banked: "Banked", blown: "Fuse blown", out: "Left", in: "" };
-const lampsLit = (p) => Math.min(7, new Set(p.numbers).size);
-
-function opponent(p, at) {
-  const status = p.status === "banked" ? `Banked ${p.points}` : STATUS[p.status] || `${lampsLit(p)} of 7 lamps`;
-  return el(
-    "article",
-    { class: `opp ${p.status}${state.turn === p.id || state.pick?.by === p.id ? " is-turn" : ""}`, "data-at": at, "data-player": p.id, "aria-label": p.name },
-    bubble(p.id),
-    buddy(p.buddy, faceOf(p.status)),
-    el("span", { class: "opp-name" }, el("b", {}, p.name), ` ${p.total} pts`),
-    el("span", { class: "opp-cards" }, ...handCards(p).map((c) => cardNode(c, "s"))),
-    el("span", { class: "opp-status" }, p.connected ? status : "Away"),
-  );
-}
-
-function renderTable() {
-  const i = state.players.findIndex((p) => p.id === state.you);
-  const me = state.players[i];
-  const others = [...state.players.slice(i + 1), ...state.players.slice(0, i)];
-  const places = { 1: ["top"], 2: ["left", "right"], 3: ["left", "top", "right"] }[others.length];
-  $("ring").classList.toggle("crowd", !places);
-  $("ring").classList.toggle("solo", others.length === 1);
-  $("opps").replaceChildren(...others.map((p, k) => opponent(p, places?.[k] ?? "")));
-
-  $("deck-left").textContent = `${state.deck} left`;
-  const last = state.notes.filter((n) => n.kind === "draw").at(-1);
-  const slot = $("last-card");
-  if (slot.dataset.seq !== String(last?.seq ?? "")) {
-    slot.dataset.seq = String(last?.seq ?? "");
-    const node = last ? cardNode(last.card) : el("span", { class: "card card-l card-empty" });
-    if (last) node.classList.add("deal");
-    slot.replaceChildren(node);
-  }
-
-  const h = headline(state);
-  if ($("head").textContent !== h.title) $("head").textContent = h.title;
-  if ($("detail").textContent !== h.detail) $("detail").textContent = h.detail;
-  $("head").dataset.tone = h.tone;
-  tick();
-
-  const picking = state.pick?.by === state.you;
-  const key = picking ? `${state.pick.card}:${state.pick.targets.join()}` : "";
-  const picks = $("picks");
-  if (picks.dataset.key !== key) {
-    picks.dataset.key = key;
-    picks.replaceChildren(
-      ...(picking
-        ? state.pick.targets.map((id) => {
-            const who = id === state.you ? "Me" : state.players.find((p) => p.id === id)?.name;
-            return el("button", { type: "button", class: "key pick", "data-card": state.pick.card, onclick: () => act("pick", id) }, `${ACTIONS[state.pick.card].name}: ${who}`);
-          })
-        : []),
-    );
-  }
-
-  $("me-who").replaceChildren(buddy(me.buddy, faceOf(me.status)), el("span", {}, el("b", {}, me.name), el("small", {}, `${me.total} pts`)));
-  const lit = lampsLit(me);
-  $("lamps").setAttribute("aria-label", `${lit} of 7 lamps lit`);
-  $("lamps").replaceChildren(...Array.from({ length: 7 }, (_, k) => el("i", { class: k < lit ? "on" : "" })));
-  $("lamp-note").textContent = `${lit} of 7 for +15`;
-
-  const cards = handCards(me);
-  const seen = new Set();
-  $("hand").replaceChildren(
-    ...cards.map((c, k) => {
-      const id = `${state.round}:${c}:${cards.slice(0, k).filter((x) => x === c).length}`;
-      seen.add(id);
-      const node = cardNode(c);
-      if (!handKeys.has(id)) node.classList.add("deal");
-      if (me.status === "blown" && cards.indexOf(c) !== cards.lastIndexOf(c)) node.classList.add("blew");
-      const holder = el("span", { class: "held" }, node);
-      holder.style.setProperty("--i", String(k - (cards.length - 1) / 2));
-      return holder;
-    }),
-  );
-  handKeys = seen;
-
-  const mine = state.turn === state.you && !state.pick;
-  $("points").textContent = String(me.points);
-  $("draw").disabled = $("bank").disabled = !mine;
-  $("bank").textContent = mine ? `Bank ${me.points}` : "Bank";
-}
-
 function renderResults(host) {
   const hosting = state.host === state.you;
   const over = state.phase === "gameOver";
@@ -937,10 +771,17 @@ function renderLudo() {
   );
 }
 
+/** A small card on the podium; dark when its fuse blew. */
+function smallCard({ v }, dark) {
+  const node = cardNode(v, "s", { both: true });
+  node.classList.toggle("is-dark", dark);
+  return node;
+}
+
 function renderScores(over) {
   const ranked = [...state.players].sort((a, b) => b.total - a.total);
   const winner = state.players.find((p) => p.id === state.winner);
-  const seven = state.players.find((p) => lampsLit(p) === 7 && p.status !== "blown");
+  const seven = state.players.find(litSeven);
   const title = over ? `${winner?.id === state.you ? "You win" : `${winner?.name ?? "Someone"} wins`} the night` : seven ? `${seven.id === state.you ? "You" : seven.name} lit all seven!` : "Round over";
   $("res-title").textContent = title;
   document.querySelector("#results .lamps").hidden = !seven && !over; // all seven lit means something
@@ -954,7 +795,7 @@ function renderScores(over) {
         buddy(p.buddy, p.status === "blown" ? "blown" : i === 0 ? "happy" : "calm"),
         el("b", { class: "p-name" }, `${p.name}${p.id === state.you ? " (you)" : ""}`),
         el("span", { class: `p-gain${p.gain ? "" : " none"}` }, p.gain ? `+${p.gain}` : p.status === "blown" ? "Blown" : "+0"),
-        el("span", { class: "opp-cards" }, ...handCards(p).map((c) => cardNode(c, "s"))),
+        el("span", { class: "opp-cards" }, ...p.cards.map((c) => smallCard(c, p.status === "blown"))),
         el("span", { class: "pillar" }, el("strong", {}, String(p.total)), el("span", {}, ["1st", "2nd", "3rd"][i] ?? `${i + 1}th`)),
       );
       li.style.setProperty("--share", String(p.total / top));

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { setup, CSRF, ORIGIN, freshIp } from "./helpers.js";
+import { RuleError, type Card } from "../src/lamps.js";
 import { Arcade, TIMINGS, CODE_ALPHABET, MAX_ROOMS_PER_IP, clean } from "../src/arcade.js";
 
 let t: Awaited<ReturnType<typeof setup>>;
@@ -25,7 +26,7 @@ async function create(name = "Raka", ip?: string): Promise<Seat> {
   return res.json();
 }
 const join = (code: string, name: string) => post(`/api/arcade/rooms/${code}/join`, { name, buddy: 1 });
-const act = (s: Seat, type: string, value?: string | number) => post(`/api/arcade/rooms/${s.code}/action`, value === undefined ? { type } : { type, value }, { "x-arcade-token": s.token });
+const act = (s: Seat, type: string, value?: unknown) => post(`/api/arcade/rooms/${s.code}/action`, value === undefined ? { type } : { type, value }, { "x-arcade-token": s.token });
 const chat = (s: Seat, text: string) => post(`/api/arcade/rooms/${s.code}/chat`, { text }, { "x-arcade-token": s.token });
 
 /** A real connection to the live stream: inject() cannot read a response that never ends. */
@@ -168,13 +169,58 @@ test("the table moves on for a silent player, and empty rooms are swept", async 
   const { room, seat } = arcade.enter(host.code, host.token);
   arcade.act(room, seat, "start", undefined);
   assert.equal(room.match!.phase, "playing");
-  await new Promise((r) => setTimeout(r, 120)); // nobody is connected: both get banked
+  await new Promise((r) => setTimeout(r, 120)); // nobody is connected: the server banks for both
   assert.equal(room.match!.phase, "roundEnd");
   assert.ok(arcade.enter(host.code, guest.token));
   room.lastActive = Date.now() - 100;
   (arcade as unknown as { sweep(): void }).sweep();
   assert.equal(arcade.rooms.size, 0);
   arcade.close();
+});
+
+test("a card to aim: everyone sees the choice, only a sound answer counts, and nobody can stall it", async () => {
+  const table = (cards: Card[], names = ["a", "b", "c"]) => {
+    const arcade = new Arcade({ ...TIMINGS, awayMs: 40 }, () => cards.slice());
+    const first = arcade.create(names[0], 0);
+    const seats = [first, ...names.slice(1).map((n) => arcade.join(first.code, n, 1))].map((s) => arcade.enter(first.code, s.token).seat);
+    const { room } = arcade.enter(first.code, first.token);
+    const act = (i: number, type: string, value?: unknown) => arcade.act(room, seats[i], type, value);
+    const see = (i: number) => arcade.snapshot(room, seats[i]) as any;
+    act(0, "start");
+    return { arcade, room, seats, act, see };
+  };
+  // Dealt b, c, a; then b draws a drain and has to give it to somebody.
+  const t = table([5, 7, 9, "-8", 1, 2, 3, 4]);
+  t.act(1, "draw");
+  const { pick, deck, notes } = t.see(0);
+  assert.equal(deck, 4);
+  assert.deepEqual(pick.targets.map((x: any) => [x.id, x.now, x.then]), [["p1", 9, 1], ["p2", 5, 0], ["p3", 7, 0]]);
+  assert.ok(!JSON.stringify(notes).includes("[1,2,3,4]"));
+  assert.deepEqual(Object.keys(t.see(0)).filter((k) => /deck|queue|discard/.test(k)), ["deck"]);
+  for (const bad of [undefined, "p1", { id: pick.id }, { id: pick.id, to: "p9" }, { id: pick.id, cards: [1] }, { id: 99, to: "p1" }]) assert.throws(() => t.act(1, "pick", bad), RuleError);
+  assert.throws(() => t.act(2, "pick", { id: pick.id, to: "p1" }), RuleError);
+  t.act(1, "pick", { id: pick.id, to: "p1" });
+  assert.equal(t.see(2).players[0].points, 1);
+  assert.throws(() => t.act(1, "pick", { id: pick.id, to: "p1" }), RuleError); // a second tap
+  t.arcade.close();
+
+  // Nobody is connected: the choice is dropped, then everyone is moved on.
+  const slow = table([5, 7, 9, 3, 4, 6, "swap", 1]);
+  for (const i of [1, 2, 0, 1]) slow.act(i, "draw");
+  assert.equal(slow.see(0).pick.kind, "swap");
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(slow.room.match!.phase, "roundEnd");
+  slow.arcade.close();
+
+  // The one who had to choose leaves: the others play on.
+  const left = table([5, 7, 9, "steal", 1]);
+  left.act(1, "draw");
+  assert.equal(left.see(0).pick.by, "p2");
+  left.act(1, "leave");
+  assert.equal(left.see(0).pick, null);
+  assert.equal(left.see(0).turn, "p3");
+  assert.equal(left.see(0).players.length, 2);
+  left.arcade.close();
 });
 
 test("names and messages keep only what can be seen", () => {

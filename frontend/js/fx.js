@@ -148,6 +148,17 @@ function shape(p, t) {
     pen.arc(0, 0, p.size, 0, Math.PI * 2);
     pen.fill();
     pen.stroke();
+  } else if (p.shape === "bolt") {
+    pen.globalCompositeOperation = "lighter";
+    pen.lineCap = pen.lineJoin = "round";
+    pen.beginPath();
+    p.path.forEach(([x, y], i) => (i ? pen.lineTo(x, y) : pen.moveTo(x, y)));
+    for (const [width, color, alpha] of [[5, p.color, 0.25], [2.6, p.color, 0.7], [1, "#fff", 1]]) {
+      pen.globalAlpha = alpha * (1 - t);
+      pen.strokeStyle = color;
+      pen.lineWidth = p.size * width * (1 - t * 0.6);
+      pen.stroke();
+    }
   } else {
     pen.rotate(p.angle);
     pen.fillStyle = p.color;
@@ -260,6 +271,43 @@ export function fireworks(times = 5) {
     const wait = i * 0.28;
     add({ x: o.x, y: o.y, life: 0.5, size: 50, color, wait });
     spray(o, 46, { colors: [color, "#fff1cc"], speed: [90, 330], gravity: 150, drag: 0.94, size: [3, 7], life: [0.8, 1.5], wait });
+  }
+  run();
+}
+
+// ---------- Seven Lamps (ADR-0033): the same air, aimed ----------
+
+/** One widening ring. */
+export const pulse = (at, color, size = 90) => from(at, (o) => add({ x: o.x, y: o.y, life: 0.55, size, color, shape: "ring" }));
+
+/** A burst of one kind of thing: "streak" sparks, "shard" glass or "rect" paper. */
+export const burst = (at, shape, count, colors, { speed = 260, up = 0, life = 0.7, size = 3, gravity = 700, wait = 0 } = {}) =>
+  from(at, (o) => spray(o, count, { colors, shape, up, gravity, wait, drag: 0.98, speed: [speed * 0.35, speed * 1.2], life: [life * 0.6, life * 1.3], size: [size * 0.6, size * 1.4] }));
+
+/** A flash of lightning between two places. `jag` is how far it strays from the straight line. */
+export function bolt(source, target, color, { size = 3, jag = 34 } = {}) {
+  if (quiet()) return;
+  const a = point(source);
+  const b = point(target);
+  if (!a || !b) return;
+  const n = 11;
+  const path = Array.from({ length: n + 1 }, (_, i) => {
+    const off = i % n ? jag / 2 : 0; // it starts and ends where it should
+    return [a.x + ((b.x - a.x) * i) / n + rand(-off, off), a.y + ((b.y - a.y) * i) / n + rand(-off, off)];
+  });
+  add({ x: 0, y: 0, path, size, color, life: 0.28, shape: "bolt" });
+  run();
+}
+
+/** Drops of light that run from one place to another: points on their way. */
+export function stream(source, target, color, count = 10, { life = 0.45, wait = 0 } = {}) {
+  if (quiet()) return;
+  const a = point(source);
+  const b = point(target);
+  if (!a || !b) return;
+  for (let i = 0; i < count; i++) {
+    const start = { x: a.x + rand(-6, 6), y: a.y + rand(-6, 6) };
+    add({ x: start.x, y: start.y, from: start, to: b, arc: rand(-10, 70), life: rand(life, life + 0.2), size: 8, color, wait: wait + i * 0.03 });
   }
   run();
 }

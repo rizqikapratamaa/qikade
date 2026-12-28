@@ -125,6 +125,65 @@ export const sfx = {
       tone(b, 180, t + 0.09, 0.16, { type: "square", gain: 0.09, slide: 0.7 });
       noise(b, t + 0.09, 0.07, { gain: 0.14, from: 3000 });
     }),
+  // Seven Lamps (ADR-0033): one short sound for each thing a card can do.
+  /** A lamp flickers on. */
+  flick: () =>
+    play((t, b) => {
+      for (const at of [0, 0.05, 0.11]) noise(b, t + at, 0.03, { gain: 0.07, from: 5200, q: 3 });
+      tone(b, 1250, t + 0.11, 0.12, { gain: 0.03 });
+    }),
+  /** A card that turns over slowly, because it may well be a repeat. */
+  slow: () =>
+    play((t, b) => {
+      for (const [at, gain] of [[0.1, 0.14], [0.52, 0.17], [0.86, 0.2], [1.12, 0.22], [1.3, 0.24]]) tone(b, 74, t + at, 0.16, { gain, slide: 0.7 });
+      tone(b, 150, t, 1.45, { type: "triangle", gain: 0.05, slide: 2.4, attack: 0.5 });
+    }),
+  double: () => play((t, b) => notes(b, t, [76, 83, 88, 88, 95, 100], 0.07, 0.24, { type: "triangle", gain: 0.09 })),
+  drain: () =>
+    play((t, b) => {
+      notes(b, t, [79, 74, 70, 65], 0.08, 0.2, { type: "triangle", gain: 0.1 });
+      tone(b, 330, t, 0.5, { type: "sawtooth", gain: 0.035, slide: 0.3 });
+    }),
+  half: () =>
+    play((t, b) => {
+      noise(b, t, 0.09, { gain: 0.22, from: 6500, to: 1800, q: 2 });
+      notes(b, t + 0.1, [84, 72], 0.13, 0.24, { type: "triangle", gain: 0.1 });
+    }),
+  overload: () =>
+    play((t, b) => {
+      for (const at of [0, 0.09, 0.18, 0.27, 0.36]) noise(b, t + at, 0.14, { gain: 0.17, from: 1400, to: 7500, q: 6 });
+      tone(b, 110, t, 0.65, { type: "sawtooth", gain: 0.09, slide: 5 });
+      tone(b, 58, t, 0.5, { gain: 0.24, slide: 0.6 });
+    }),
+  more: () => play((t, b) => (notes(b, t, [79, 79, 86], 0.09, 0.16, { type: "triangle", gain: 0.09 }), noise(b, t + 0.18, 0.12, { gain: 0.08, from: 1200, to: 4200 }))),
+  swap: () =>
+    play((t, b) => {
+      noise(b, t, 0.42, { gain: 0.1, from: 700, to: 3600, q: 1.4 });
+      notes(b, t, [72, 79, 74, 81], 0.1, 0.2, { type: "triangle", gain: 0.08 });
+    }),
+  steal: () =>
+    play((t, b) => {
+      for (const at of [0, 0.07, 0.14]) tone(b, 210, t + at, 0.05, { type: "square", gain: 0.05 });
+      noise(b, t + 0.2, 0.3, { gain: 0.14, from: 900, to: 5200, q: 1.2 });
+      notes(b, t + 0.42, [81, 77], 0.08, 0.2, { gain: 0.09 });
+    }),
+  toss: () => play((t, b) => (noise(b, t, 0.4, { gain: 0.14, from: 3800, to: 420, q: 1 }), tone(b, 95, t + 0.42, 0.14, { gain: 0.2, slide: 0.6 }))),
+  unlucky: () =>
+    play((t, b) => {
+      noise(b, t, 0.3, { gain: 0.2, from: 5200, to: 700, q: 1.5 });
+      notes(b, t + 0.04, [71, 65, 59], 0.13, 0.32, { type: "square", gain: 0.05 });
+    }),
+  lucky: () => play((t, b) => notes(b, t, [76, 80, 83, 88, 92], 0.06, 0.3, { type: "triangle", gain: 0.1 })),
+  /** The lights go down: Blackout. */
+  dark: () =>
+    play((t, b) => {
+      tone(b, 260, t, 0.75, { type: "sawtooth", gain: 0.06, slide: 0.2 });
+      tone(b, 65, t + 0.1, 0.8, { gain: 0.24, slide: 0.7 });
+    }),
+  shuffle: () =>
+    play((t, b) => {
+      for (let i = 0; i < 9; i++) noise(b, t + i * 0.045, 0.05, { gain: 0.1, from: 2200 + i * 260, q: 1.2 });
+    }),
   seven: () =>
     play((t, b) => {
       notes(b, t, [72, 76, 79, 84, 88, 91, 96], 0.08, 0.35, { type: "triangle", gain: 0.11 });

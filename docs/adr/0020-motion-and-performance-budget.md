@@ -105,3 +105,4 @@ phone every dropped frame shows. Accessibility requires respecting reduced-motio
 - 2026-12-26: the arcade's marquee is gone; the guest home page and the rules dialog loop instead (ADR-0028). The player page is unchanged.
 - 2026-12-26: the arcade gained a particle canvas and a 3D board (ADR-0029). The player page is unchanged and imports neither.
 - 2026-12-26: Ludo and Wolf Moon (ADR-0030, ADR-0031): one-off hops, card turns and a sky fade; no new loop. The player page is unchanged.
+- 2026-12-28: the Seven Lamps table plays one effect per card, all of them finite, with `transform` and `opacity` only; reduced motion shows the result at once (ADR-0033). No new loop. The player page is unchanged.

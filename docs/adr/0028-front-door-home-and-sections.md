@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-26
-- **Related:** ADR-0005, ADR-0007, ADR-0019, ADR-0020, ADR-0027
+- **Related:** ADR-0005, ADR-0007, ADR-0019, ADR-0020, ADR-0027, ADR-0033
 
 ## Context
 
@@ -37,9 +37,9 @@ may be written into page HTML. Pages are sent with `Cache-Control: no-cache, no-
 opens the same form in a dialog instead. Signing out goes to `/`; a 401 from an API call still goes to
 `/login`.
 
-**How to play** is, for Seven Lamps, a six-step dialog with a practice hand, and for World Tycoon
+**How to play** is, for Seven Lamps, an eight-step dialog with a practice hand, and for World Tycoon
 five steps without one (ADR-0029). The practice hand is a small copy, in the
-browser, of drawing, repeats and the sum (`practiceDraw` and friends). It touches no room and no
+browser, of drawing number cards, repeats and the sum (`practiceDraw` and friends in `lamps-cards.js`). It touches no room and no
 score; the server stays the only referee (ADR-0027). If the rules in `lamps.ts` change, change the
 dialog and these functions with them.
 
@@ -75,7 +75,7 @@ No new dependency, no third-party origin, and no change to the CSP.
 
 - `backend/test/auth.test.ts`: a guest gets the home page at `/`, a user gets the library, and only a
   valid session gets `data-member`.
-- `frontend/test/arcade-cards.test.js`: the practice hand.
+- `frontend/test/lamps-cards.test.js`: the practice hand.
 - `e2e/arcade.spec.js`: "the front door"; `e2e/app.spec.js`: the library's tabs.
 
 ## Changelog
@@ -83,3 +83,4 @@ No new dependency, no third-party origin, and no change to the CSP.
 - 2026-12-26: created, together with the implementation. The browser tests have not been run yet.
 - 2026-12-26: "How to play" also covers World Tycoon (ADR-0029). The home page is unchanged.
 - 2026-12-26: the shelf has four boxes and "How to play" covers Ludo and Wolf Moon. The home page is unchanged.
+- 2026-12-28: the Seven Lamps rules have eight steps and the practice deck goes up to 13 (ADR-0033); on a phone they have a title row above the picture. The home page and the box show the new cards. The "front door" browser test runs now and passes in all three browser projects.

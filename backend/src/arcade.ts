@@ -10,7 +10,7 @@
 import crypto from "node:crypto";
 import type { ServerResponse } from "node:http";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { Match, RuleError, TARGETS, score, type Card } from "./lamps.js";
+import { Match, RuleError, TARGETS, canBank, score, type Card } from "./lamps.js";
 import { LUDO_SEATS, Ludo } from "./ludo.js";
 import { MODES, TYCOON_SEATS, Tycoon, type Dice, type Mode } from "./tycoon.js";
 import { SPECIALS, WOLF_SEATS, Wolf, specialsFor, wolvesFor, type Chance, type Special } from "./wolf.js";
@@ -43,7 +43,7 @@ const VOICE_HOLD_MS = 800;
 const VOICE_TOTAL = 1_500_000; // what the whole server passes on a second
 
 export interface ArcadeTimings {
-  turnMs: number; // then the server banks for a player who is connected
+  turnMs: number; // then the server moves on for a player who is connected
   awayMs: number; // ... and for one who is not
   buyMs: number; // World Tycoon: then a city nobody answered for goes to auction
   offerMs: number; // ... a trade offer is declined
@@ -311,7 +311,7 @@ export class Arcade {
         match().bank(seat.id);
         break;
       case "pick":
-        match().choose(seat.id, String(value));
+        match().choose(seat.id, value);
         break;
       case "next":
         host();
@@ -552,11 +552,12 @@ export class Arcade {
       phase: m ? m.phase : "lobby",
       round: m?.round ?? 0,
       turn: m?.turn ?? null,
-      pick: m?.pick ?? null,
+      pick: m?.pick ?? null, // with everyone it may be aimed at, and what a drain would do to them
+      storm: m?.storm ?? null,
       winner: m?.winner ?? null,
       deck: m?.deckCount ?? 0,
       msLeft: room.deadline ? Math.max(0, room.deadline - Date.now()) : null,
-      notes: m?.notes.slice(-12) ?? [],
+      notes: m?.notes.slice(-48) ?? [], // one press can deal a dozen cards; the page shows each of them
       players: room.seats.map((s) => {
         const p = m?.players.find((x) => x.id === s.id);
         return {
@@ -565,11 +566,11 @@ export class Arcade {
           buddy: s.buddy,
           connected: !!s.stream,
           status: p?.status ?? "in",
-          numbers: p?.numbers ?? [],
-          boosts: p?.boosts ?? [],
-          fuse: p?.fuse ?? false,
+          cards: p?.cards ?? [],
           total: p?.total ?? 0,
           gain: p?.gain ?? 0,
+          canBank: p ? canBank(p) : false,
+          ...(p ? m!.ending(p) : { locked: false, twins: [] }), // `notes` may no longer reach back that far
           points: p ? score(p) : 0, // what this hand is worth now; the browser has no copy of the rules
         };
       }),
@@ -870,7 +871,7 @@ export function registerArcadeRoutes(app: FastifyInstance, arcade: Arcade) {
     {
       bodyLimit: 1024,
       config: limit(600),
-      schema: { body: { type: "object", required: ["type"], additionalProperties: false, properties: { type: { type: "string", maxLength: 16 }, value: {} /* a seat id, a number, a trade: act() checks it against what is allowed */ } } },
+      schema: { body: { type: "object", required: ["type"], additionalProperties: false, properties: { type: { type: "string", maxLength: 16 }, value: {} /* a number, a trade, what a card is aimed at: act() checks it against what is allowed */ } } },
     },
     async (request, reply) => {
       const { type, value } = request.body as { type: string; value?: unknown };

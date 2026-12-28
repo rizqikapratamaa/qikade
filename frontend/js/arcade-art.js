@@ -1,8 +1,10 @@
 // What the arcade, the home page and "How to play" draw with (ADR-0027): buddies, cards and the game's
-// box. All original line art (ADR-0019); the data is in arcade-cards.js.
+// box. All original line art (ADR-0019); the data is in arcade-cards.js, the card faces in lamps-art.js.
 
 import { el } from "./api.js";
-import { BUDDIES, FACES, cardInfo } from "./arcade-cards.js";
+import { BUDDIES, FACES } from "./arcade-cards.js";
+import { cardPicture } from "./lamps-art.js";
+import { cardName } from "./lamps-cards.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -29,20 +31,19 @@ export function buddy(i, mood = "calm") {
   return drawing("0 0 48 48", "buddy", path(b.body, { fill: b.color }), path(FACES[mood], { ...stroke, "stroke-width": "3" }));
 }
 
-/** size: "l" (hand and piles) or "s" (other players). */
-export function cardNode(card, size = "l") {
-  const info = cardInfo(card);
-  const node = el("span", { class: `card card-${size}`, "data-card": info.tone, role: "img", "aria-label": info.name });
-  if (size === "s") node.append(el("span", { "aria-hidden": "true" }, info.label === "FUSE" ? "F" : info.label));
-  else {
-    node.append(
-      el("span", { class: "card-corner", "aria-hidden": "true" }, info.corner),
-      el("span", { class: `card-face${info.label.length > 2 ? " word" : ""}`, "aria-hidden": "true" }, info.label),
-      drawing("0 0 40 18", "card-art", path(info.art, { ...stroke, "stroke-width": "2" })),
-    );
-  }
-  return node;
+const face = (card, lit, compact) => el("img", { class: lit ? "card-lit" : "card-dark", src: cardPicture(card, lit, compact), alt: "", draggable: "false" });
+
+/**
+ * A card of Seven Lamps, the same design at every size: "l" for a hand, "m" for the other players' hands and
+ * "s" for where a card is tiny, with the compact cut of its face. Its lamp is on; the class is-dark turns it
+ * off, which needs `both`: the lit face laid over the dark one.
+ */
+export function cardNode(card, size = "l", { both = false } = {}) {
+  const compact = size === "s";
+  return el("span", { class: `card card-${size}`, "data-card": card, role: "img", "aria-label": cardName(card) }, ...(both ? [face(card, false, compact)] : []), face(card, true, compact));
 }
+/** A card face down. */
+export const cardBack = () => el("span", { class: "card card-l card-back", "aria-hidden": "true" }, face("back", true));
 
 /** Seven Lamps as a box on a shelf. Its size follows the font size of where it stands. */
 export function gameBox() {
@@ -55,7 +56,7 @@ export function gameBox() {
       { class: "gbox-front" },
       el("span", { class: "gbox-title" }, "Seven", el("br"), "Lamps"),
       el("span", { class: "gbox-lamps" }, Array.from({ length: 7 }, () => el("i"))),
-      el("span", { class: "gbox-cards" }, [3, 7, 12].map((n) => cardNode(n))),
+      el("span", { class: "gbox-cards" }, [3, 7, 13].map((n) => cardNode(n))),
       el("span", { class: "gbox-band" }, "2 to 8 players"),
     ),
   );

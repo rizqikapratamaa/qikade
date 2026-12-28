@@ -2,7 +2,7 @@
 // them. It asks the server for nothing.
 
 import { el } from "./api.js";
-import { buddy, cardNode, gameBox } from "./arcade-art.js";
+import { buddy, cardBack, cardNode, gameBox } from "./arcade-art.js";
 import { accent, cartBody } from "./carts.js";
 import { wireLoginLinks } from "./login-form.js";
 import { applyDocumentPrefs, reducedMotion } from "./settings.js";
@@ -13,17 +13,17 @@ wireLoginLinks();
 
 // Invented games (ADR-0019): no real titles and no cover art.
 const GAMES = [["gba", "Moss Harbor"], ["nds", "Inkwell Atlas"], ["gbc", "Kite Season"], ["snes", "Saltmarsh Saga"], ["gba", "Night Courier"], ["gb", "Brick Lantern"], ["nes", "Comet Janitor"], ["genesis", "Turbo Cassowary"]];
-const NUMBERS = [7, 3, 12, 5, 9, 10, 1, "lock", "surge"];
+const CARDS = [7, 3, 13, "swap", 9, "+10", 1, "lock", "l13"];
 
 const things = {
-  card: (i) => cardNode(NUMBERS[i % NUMBERS.length]),
+  card: (i) => cardNode(CARDS[i % CARDS.length]),
   cart: (i) => {
     const [system, title] = GAMES[i % GAMES.length];
     return el("span", { class: "thing-cart", style: accent(system) }, cartBody({ id: title, title, system }));
   },
   buddy: (i) => buddy(i % 8, "happy"),
   box: () => gameBox(),
-  back: () => el("span", { class: "card card-l card-back" }),
+  back: () => cardBack(),
   pad: () => el("span", { class: "thing-pad" }, el("i")),
   keys: () => el("span", { class: "thing-keys" }, el("i", {}, "B"), el("i", {}, "A")),
   lamp: () => el("span", { class: "thing-lamp" }),

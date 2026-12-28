@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-26
-- **Related:** ADR-0003, ADR-0007, ADR-0019, ADR-0020, ADR-0023, ADR-0027, ADR-0028
+- **Related:** ADR-0003, ADR-0007, ADR-0019, ADR-0020, ADR-0023, ADR-0027, ADR-0028, ADR-0033
 
 ## Context
 
@@ -88,7 +88,7 @@ The shelf and the home page stay silent. The context is suspended while the page
 - `backend/src/tycoon.ts`: the rules; `backend/src/arcade.ts`: actions, snapshots and timers
 - `frontend/js/tycoon.js` (the table), `tycoon-view.js` (3D board, dice, deeds),
   `tycoon-board.js` (printed board and wording), `tycoon-art.js` (drawings), `frontend/css/tycoon.css`
-- `frontend/js/arcade.js` (shelf, lobby, results, Seven Lamps effects), `how-to-play.js` (rules)
+- `frontend/js/arcade.js` (shelf, lobby, results), `how-to-play.js` (rules)
 - `frontend/js/fx.js`, `frontend/js/game-audio.js`
 
 ## How to verify
@@ -105,3 +105,4 @@ The shelf and the home page stay silent. The context is suspended while the page
   yet and has not been run; the sound has not been checked by ear.
 - 2026-12-26: `game-audio.js` gained tunes and effects for Ludo and Wolf Moon; `fx.js` serves them too (ADR-0030, ADR-0031).
 - 2026-12-26: the music ducks while somebody talks (ADR-0032).
+- 2026-12-28: `fx.js` gained lightning and streams, and `game-audio.js` fourteen effects, for the new cards of Seven Lamps. Its effects moved from `arcade.js` to `lamps-fx.js` (ADR-0033).

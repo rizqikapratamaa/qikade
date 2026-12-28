@@ -69,10 +69,14 @@
   --c-go-ink: #1d0d06;
   --c-go-low: #9c3a1c;
   --c-card-ink: #17121f;
-  --card-0: #d8d0c4; --card-1: #ff8a70; --card-2: #ffb457; --card-3: #b3a4ff; --card-4: #c9dc70;
-  --card-5: #eaa2ee; --card-6: #93b0ff; --card-7: #55ddcc; --card-8: #8fdcf8; --card-9: #ffa291;
-  --card-10: #ffd27a; --card-11: #c2b4ff; --card-12: #74e6b6;
-  --card-boost: #ff6a3d; --card-lock: #5cc8f0; --card-surge: #eaa2ee; --card-fuse: #ffd27a;
+  --c-aim: #ffd27a;            /* may be chosen */
+  --c-aimed: #74e0c2;          /* chosen first */
+  --c-lock: #5cc8f0;
+  --c-lock-ink: #06212c;
+  --c-lock-low: #336f85;
+  --tone-surge: #ffe15c; --tone-over: #f284c6; --tone-more: #ff9d57; --tone-steal: #d2b5fa;
+  --tone-unlucky: #b9e34d; --tone-blackout: #cfc6de; --tone-lock: #8fdcf8;
+  --c-night: #07050a;          /* the room when the lights go out */
 
   /* paper: the same in both themes, because a printed label does not change with the lights */
   --c-paper: #f3ecdf;

@@ -37,12 +37,17 @@ multi-touch** (D-pad held plus a screen tap).
 
 `e2e/arcade.spec.js`: two guests meet by invite code, chat and play a round; a guest goes from the home
 page to the arcade and reads the rules. `backend/test/lamps.test.ts`
-covers the rules; `arcade.test.ts` covers guest access, seat tokens, the live stream, limits, timeouts
+covers the rules of Seven Lamps and `lamps-cards.test.js` its wording, card faces and replay (ADR-0033); `arcade.test.ts` covers guest access, seat tokens, the live stream, limits, timeouts
 and that chat is written nowhere.
 
 By hand, on the real server: open `/arcade` on two devices, create a room on one, join with the code on
 the other, send a message, and leave the table idle for two minutes. The stream must stay connected
 through Caddy and Cloudflare, and messages must arrive at once.
+
+Seven Lamps (ADR-0033), by hand with three or more players, once on a phone and once with reduced motion:
+aim a drain from a seat and from a button, take a card with Steal, choose the first card of a Swap and put
+it back, let a choice run out, and leave in the middle of one. With sound on, each action card has its own
+sound.
 
 World Tycoon (ADR-0029): `tycoon.test.ts` covers the rules and timers, `tycoon-board.test.js` the
 printed board. By hand, in two tabs and once on a phone: buy, auction, trade, build, rotate and

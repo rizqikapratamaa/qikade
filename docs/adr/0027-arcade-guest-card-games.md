@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-26
-- **Related:** ADR-0002, ADR-0003, ADR-0005, ADR-0006, ADR-0007, ADR-0019, ADR-0020, ADR-0028, ADR-0029, ADR-0030, ADR-0031
+- **Related:** ADR-0002, ADR-0003, ADR-0005, ADR-0006, ADR-0007, ADR-0019, ADR-0020, ADR-0028, ADR-0029, ADR-0030, ADR-0031, ADR-0033
 
 ## Context
 
@@ -60,13 +60,13 @@ replaces the first, which is told (`{type: "replaced"}`) so that it does not rec
 An empty room is dropped after 2 minutes if nobody ever connected, otherwise after 10 minutes. A lobby
 seat that stops connecting is freed after 2 minutes.
 
-**Nobody can stall a table.** In Seven Lamps the server banks for the player whose turn it is after 45 s, or 15 s if
-they are not connected. Nobody can join a game that has started; "Play again" returns to the lobby.
+**Nobody can stall a table.** In Seven Lamps the server moves on after 45 s, or 15 s if the player it waits for
+is not connected: on their turn it banks for them, and a card they had to aim is thrown away (ADR-0033). Nobody can join a game that has started; "Play again" returns to the lobby.
 
-**The rules of Seven Lamps** (World Tycoon's are in ADR-0029). 94 cards: `n` copies of each number 1-12, one 0, boosts `+2 +4 +6 +8 +10 x2`, and three
-each of Lock (a player must bank), Surge (a player draws three) and Spare fuse (absorbs one repeat). A
-repeated number blows the player's round. Seven different numbers end the round for everyone and add
-15. A game ends when one player leads at or past 100, 200 or 300.
+**The rules of Seven Lamps** (World Tycoon's are in ADR-0029). Players draw or bank. A repeated number
+blows the player's round. Seven number cards in one hand end the round for everyone and add 15. A game
+ends when one player leads at or past 100, 200 or 300. The deck of 125 cards, what each card does and how
+a player aims one are in ADR-0033.
 
 **Interface.** Own page and stylesheets, plain ES modules. The front of the page is a shelf with one
 box per game; choosing the selected box, or "Play", opens a dialog with the nickname, the buddy, "Create a room" and "Join with
@@ -103,18 +103,19 @@ it walks; the reduced-motion rules in `base.css` stop them. Particles and sound 
 - `backend/src/auth.ts`: `PUBLIC_PREFIX`
 - `backend/src/app.ts`: the `/arcade` page, route registration, log redaction
 - `frontend/pages/arcade.html`, `frontend/css/arcade.css`, arcade tokens in `frontend/css/tokens.css`
-- `frontend/js/arcade.js` (page), `frontend/js/arcade-cards.js` (drawings, wording, stream parser)
+- `frontend/js/arcade.js` (page), `frontend/js/arcade-cards.js` (buddies, invite codes, stream parser)
+- `frontend/js/lamps*.js`: the table of Seven Lamps (ADR-0033)
 - `frontend/js/arcade-art.js` (cards, buddies, the box), `frontend/js/how-to-play.js`
 - Ways in: the home page, the Arcade tab in the library and the link on `/login` (ADR-0028)
 
 ## How to verify
 
-- `backend/test/lamps.test.ts`: scoring, each action card, and 300 random games in which no card is
-  lost or duplicated.
+- `backend/test/lamps.test.ts`: scoring, every card, and 400 random games in which no card is lost or
+  duplicated.
 - `backend/test/arcade.test.ts`: guest access, CSRF, seat tokens, the live stream, turn checks, limits,
   timeouts, and that a chat message appears nowhere under the data folder.
 - `backend/test/auth.test.ts`: every other `/api` route still refuses anonymous requests.
-- `frontend/test/arcade-cards.test.js`; `e2e/arcade.spec.js`: two guests play a round.
+- `frontend/test/arcade-cards.test.js`, `lamps-cards.test.js`; `e2e/arcade.spec.js`: two guests play a round.
 
 ## Changelog
 
@@ -126,3 +127,4 @@ it walks; the reduced-motion rules in `base.css` stop them. Particles and sound 
 - 2026-12-26: Ludo and Wolf Moon share these rooms (ADR-0030, ADR-0031). Chat gained server-decided channels; Wolf Moon seats 12.
 - 2026-12-26: rooms gained voice chat, off unless the host turns it on (ADR-0032): one more guest route, nothing stored.
 - 2026-12-27: the four games and voice chat were deployed; rooms and the voice switch were checked in production. `e2e/arcade.spec.js` is still not run.
+- 2026-12-28: Seven Lamps has a new deck and table (ADR-0033), so the rules, the timeout and the file list here changed. Rooms, codes, seats and chat are unchanged: chat is still kept in memory only. `e2e/arcade.spec.js` runs now and passes in all three browser projects.

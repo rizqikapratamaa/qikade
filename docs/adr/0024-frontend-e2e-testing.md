@@ -85,3 +85,4 @@ of `npm test`, together with the backend tests.
 - 2026-12-26: added `frontend/test/tycoon-board.test.js` (the printed board matches the server's, ADR-0029).
 - 2026-12-26: added `frontend/test/ludo-wolf.test.js` (ADR-0030, ADR-0031).
 - 2026-12-26: added `frontend/test/voice-codec.test.js` (ADR-0032).
+- 2026-12-28: `e2e/arcade.spec.js` answers the choices of the new Seven Lamps deck (ADR-0033) and was run for the first time. `frontend/test/lamps-cards.test.js` is new. The arcade spec passes in all three projects. A full run still has two failures in `iphone-webkit`, both in `app.spec.js` and both there before this change: the full-screen toggle (only after the desktop project has left saves behind) and the focus going back to a cartridge after it is turned over.

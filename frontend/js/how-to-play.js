@@ -3,10 +3,10 @@
 // change them together.
 
 import { el } from "./api.js";
-import { cardNode } from "./arcade-art.js";
-import { ACTIONS, practiceDraw, practiceRisk, practiceStatus } from "./arcade-cards.js";
-import { buddy } from "./arcade-art.js";
+import { buddy, cardBack, cardNode } from "./arcade-art.js";
 import { artNode } from "./art-node.js";
+import { glowOf } from "./lamps-art.js";
+import { BOOSTS, DRAINS, practiceDraw, practiceRisk, practiceStatus } from "./lamps-cards.js";
 import { ludoPawn } from "./ludo-board.js";
 import { follow } from "./toast.js";
 import { deed, die, icon, pawn, plot } from "./tycoon-view.js";
@@ -25,10 +25,18 @@ const moving = (cls, node) => (node.classList.add(...cls.split(" ")), node);
 const lamps = (cls = "") => el("div", { class: `lamp-row wide ${cls}` }, Array.from({ length: 7 }, (_, i) => after(el("i", { class: "on" }), i * 0.35)));
 const note = (text) => el("p", { class: "scene-note wide" }, text);
 
+/** A whole card, `width` wide. */
+function sized(card, width, options) {
+  const node = cardNode(card, "l", options);
+  node.style.width = `${width}px`;
+  node.style.height = `${(width * 140) / 96}px`;
+  return node;
+}
+const both = { both: true }; // the lit face over the dark one
+
 function drawOrBank() {
-  const back = () => el("span", { class: "card card-l card-back" });
   return [
-    at(208, 26, back()),
+    at(208, 26, cardBack()),
     at(208, 26, moving("fly", cardNode(8))),
     at(150, 196, cardNode(5), -7),
     at(236, 192, cardNode(11), 5),
@@ -38,49 +46,88 @@ function drawOrBank() {
 }
 const blown = () => [
   el("span", { class: "flash" }),
-  at(102, 140, cardNode(5), -9),
-  at(188, 132, cardNode(9)),
-  at(282, 140, moving("slam", cardNode(9)), 10),
+  at(102, 140, moving("fizzle", cardNode(5, "l", both)), -9),
+  at(188, 132, moving("fizzle", cardNode(9, "l", both))),
+  at(282, 140, moving("slam fizzle", cardNode(9, "l", both)), 10),
   at(130, 300, el("span", { class: "stamp" }, "BLOWN!")),
 ];
 const seven = () => [
   at(0, 56, lamps("lighting")),
-  ...[1, 3, 4, 6, 8, 10, 12].map((n, i) => at(34 + i * 60, 150 + Math.abs(i - 3) * 9, after(moving("drop", cardNode(n)), i * 0.35), (i - 3) * 5)),
+  ...[1, 3, 4, 6, 8, 10, 13].map((n, i) => at(34 + i * 60, 150 + Math.abs(i - 3) * 9, after(moving("drop wake", cardNode(n, "l", both)), i * 0.35), (i - 3) * 5)),
   at(168, 306, el("span", { class: "plus-15" }, "+15")),
 ];
+/** The copies of one number, as a pile of bricks in its colour. */
+function pile(n) {
+  const node = after(el("span", { class: "stack-col" }, Array.from({ length: n }, () => el("i"))), n * 0.07);
+  node.style.setProperty("--card", glowOf(n));
+  return node;
+}
 const odds = () => [
-  at(30, 40, el("p", { class: "odds-say" }, "The higher the number,", el("br"), "the likelier it repeats")),
-  at(
-    12,
-    160,
-    el(
-      "div",
-      { class: "odds", role: "img", "aria-label": "Copies of each number: as many as the number itself" },
-      Array.from({ length: 12 }, (_, i) => el("span", {}, after(el("span", { class: "stack-col", "data-card": i + 1 }, Array.from({ length: i + 1 }, () => el("i"))), i * 0.07), String(i + 1))),
-    ),
-  ),
+  at(30, 30, el("p", { class: "odds-say" }, "The higher the number,", el("br"), "the likelier it repeats")),
+  at(12, 143, el("div", { class: "odds", role: "img", "aria-label": "Copies of each number: as many as the number itself" }, Array.from({ length: 13 }, (_, i) => el("span", {}, pile(i + 1), String(i + 1))))),
   at(0, 394, note("Copies of each number in the deck")),
 ];
-function specials() {
-  const special = (kind, words, i) => {
-    const card = cardNode(kind);
-    card.querySelector(".card-face").textContent = ACTIONS[kind].name;
-    return after(el("span", { class: "drop" }, card, el("span", {}, words)), i * 0.15);
-  };
-  return [
-    at(0, 34, el("div", { class: "specials wide" }, special("lock", "One player has to bank now", 0), special("surge", "One player draws three", 1), special("fuse", "Forgives one repeat", 2))),
-    at(0, 290, el("div", { class: "boosts wide" }, ["+2", "+4", "+6", "+8", "+10", "×2"].map((t, i) => after(el("i", { class: "drop" }, t), i * 0.12)))),
-    at(0, 374, note("Boosts add points and never blow your fuse")),
-  ];
+const drop = (i, node) => after(moving("drop", node), i * 0.08);
+/** Every boost and every drain, and one hand counted out. */
+function mods() {
+  const row = (cards, from) => el("div", {}, cards.map((c, i) => drop(from + i, sized(c, 68))));
+  const sum = [[9, "9"], [12, "21"], ["x2", "42", "up"], ["+4", "46", "up"], ["-6", "40", "down"]];
+  return [at(0, 0, el("div", { class: "mods wide" }, row(BOOSTS, 0), row(DRAINS, 3), el("div", { class: "sum" }, sum.map(([c, total, tone], i) => drop(10 + i * 3, el("span", {}, sized(c, 74), el("b", { "data-tone": tone }, total)))))))];
 }
+const captioned = (list, width, gap) => list.map(([card, words], i) => drop(i * gap, el("span", {}, sized(card, width), el("span", {}, words))));
+const actions = () => [
+  at(
+    0,
+    4,
+    el(
+      "div",
+      { class: "kinds wide" },
+      captioned(
+        [
+          ["lock", "One player banks now"],
+          ["surge", "One player draws three"],
+          ["over", "One player draws four, banked or not"],
+          ["more", "One player draws one, then stops"],
+          ["swap", "Trade two cards between two players"],
+          ["steal", "Take a card from another player"],
+          ["toss", "Throw away any card on the table"],
+          ["fuse", "Keep it. It forgives one repeat"],
+        ],
+        82,
+        1,
+      ),
+    ),
+  ),
+];
+const oddOnes = () => [
+  at(
+    0,
+    50,
+    el(
+      "div",
+      { class: "kinds three wide" },
+      captioned(
+        [
+          ["u7", "You can’t blow on it, but you lose your other numbers, boosts and drains"],
+          ["l13", "You may hold one more 13. A third one blows your fuse"],
+          ["z0", "Your round is zero unless you light all seven. You can’t bank"],
+        ],
+        128,
+        2,
+      ),
+    ),
+  ),
+];
 
 const STEPS = [
   ["Draw or bank", "Everyone is dealt one card. On your turn, take another, or bank what you hold and sit out safely.", drawOrBank],
   ["A repeat blows your fuse", "Draw a number you already hold and your whole round is worth nothing.", blown],
-  ["Light all seven", "Each different number lights a lamp. Light seven and the round ends for everyone, with 15 extra points for you.", seven],
-  ["Know your odds", "A number has as many copies as its value: one 1, twelve 12s, and a single 0.", odds],
-  ["Special cards", "Whoever draws Lock or Surge chooses the target. ×2 doubles your number cards, then the plus cards are added.", specials],
-  ["Try a hand", "Nothing is counted here. In a real game, the first to reach 100, 200 or 300 points wins.", null],
+  ["Light all seven", "Each number card lights a lamp. Light seven and the round ends for everyone, with 15 extra points for you.", seven],
+  ["Know your odds", "A number has as many copies as its value: one 1, thirteen 13s. Only 0 is different: there are two.", odds],
+  ["Boosts and drains", "Boosts are always yours. A drain or ÷2 goes to any player you pick. Count your numbers, then ×2, then ÷2, then plus, then minus. A round never drops below zero.", mods],
+  ["Action cards", "Use it the moment you draw it and choose who gets it, even yourself. If a swap or steal gives someone a repeat, their fuse blows.", actions],
+  ["Odd numbers", "These count as a 7, a 13 and a 0. Swap or steal Lucky 13 or Blackout and its trick goes with it. Unlucky 7 wipes only the hand that drew it.", oddOnes],
+  ["Try a hand", "Numbers only, and nothing is counted. In a real game, the first to reach 100, 200 or 300 points wins.", null],
 ];
 
 /** The practice table: its picture, and the two keys that go beside the words. */
@@ -103,8 +150,9 @@ function practice() {
     lit.setAttribute("aria-label", `${count} of 7 lamps lit`);
     lit.replaceChildren(...Array.from({ length: 7 }, (_, i) => el("i", { class: i < count ? "on" : "" })));
     row.replaceChildren(...hand.map((n, i) => {
-      const card = cardNode(n);
-      if (i === hand.length - 1) card.classList.add("drop", ...(state === "blown" ? ["blew"] : []));
+      const card = cardNode(n, "l", both);
+      if (state === "blown") card.classList.add("is-dark", ...(n === last ? ["is-twin"] : []));
+      if (i === hand.length - 1) card.classList.add("drop");
       return card;
     }));
     const [title, detail, tone] = {
@@ -241,8 +289,8 @@ export function openRules({ play, label, game = "lamps" }) {
   const dots = steps.map((_, i) => el("button", { type: "button", "aria-label": `Step ${i + 1}`, onclick: () => go(i) }, String(i + 1)));
   const d = el(
     "dialog",
-    { class: "dialog howto", "aria-labelledby": "howto-title" },
-    el("div", { class: "howto-stage" }, scene),
+    { class: `dialog howto ${game}`, "aria-labelledby": "howto-title" },
+    el("div", { class: "howto-stage" }, el("p", { class: "howto-head" }, "How to play"), scene),
     el(
       "div",
       { class: "howto-text" },

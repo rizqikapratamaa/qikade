@@ -97,6 +97,7 @@ Statuses: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by ADR-NNNN`
 | [0030](0030-ludo.md) | Ludo in the arcade | Accepted | `backend/src/ludo.ts`, `frontend/js/ludo*.js`, `ludo.css` |
 | [0031](0031-wolf-moon-hidden-roles.md) | Wolf Moon: a hidden-role game, per-seat secrets and whispers | Accepted | `backend/src/wolf.ts`, `arcade.ts`, `frontend/js/wolf*.js`, `wolf.css` |
 | [0032](0032-voice-chat.md) | Voice chat in arcade rooms, relayed by the server | Accepted | `backend/src/arcade.ts`, `frontend/js/voice*.js` |
+| [0033](0033-seven-lamps-second-deck.md) | Seven Lamps, second deck: 125 cards, aimed cards and a table that plays each step | Accepted | `backend/src/lamps.ts`, `frontend/js/lamps*.js`, `arcade.css` |
 
 ## Quick map: "I want to change X, which ADRs apply?"
 
@@ -109,4 +110,4 @@ Statuses: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by ADR-NNNN`
 - **Docker, Caddy, env vars, backups:** 0015, 0016
 - **Tests:** 0017, 0024
 - **Settings, sounds:** 0023
-- **The arcade, or anything anonymous visitors can reach:** 0027, 0028, 0029, 0030, 0031, 0032, 0005, 0006
+- **The arcade, or anything anonymous visitors can reach:** 0027, 0028, 0029, 0030, 0031, 0032, 0033, 0005, 0006

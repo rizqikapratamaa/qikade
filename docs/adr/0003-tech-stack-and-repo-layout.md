@@ -85,3 +85,4 @@ Dockerfile · .env.example · .gitignore · .dockerignore · AGENTS.md · CLAUDE
 - 2026-11-30: added `js/zoom-guard.js` (double-tap and pinch zoom guard for iOS Safari, ADR-0021), imported by the player, library and login modules.
 - 2026-12-26: the arcade (ADR-0027) added `backend/src/arcade.ts` and `lamps.ts`, `frontend/css/arcade.css`, `frontend/js/arcade.js` and `arcade-cards.js`, with no new dependency.
 - 2026-12-26: the front door (ADR-0028) added `pages/home.html`, `css/home.css` and `js/home.js, login-form.js, how-to-play.js, arcade-art.js`, with no new dependency.
+- 2026-12-28: the new Seven Lamps table (ADR-0033) added `frontend/js/lamps.js`, `lamps-cards.js`, `lamps-art.js` and `lamps-fx.js`, with no new dependency.

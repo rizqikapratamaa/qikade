@@ -134,28 +134,33 @@
         <div class="ring" id="ring">
           <div class="opps" id="opps"></div>
           <div class="center">
-            <div class="felt" aria-hidden="true"><span class="bulbs" data-bulbs="32"></span></div>
+            <div class="felt" id="felt" aria-hidden="true"><span class="bulbs" data-bulbs="32"></span><span class="rim-glow"></span></div>
             <div class="center-in">
-              <div class="piles">
-                <figure><span class="card card-l card-back" aria-hidden="true"></span><figcaption id="deck-left"></figcaption></figure>
-                <figure><span id="last-card"></span><figcaption>last drawn</figcaption></figure>
+              <div class="piles" id="piles">
+                <figure class="pile-deck"><span class="deck" id="deck"></span><figcaption id="deck-left"></figcaption></figure>
+                <figure><span class="spot" id="spot"></span><figcaption>last drawn</figcaption></figure>
               </div>
               <div class="status" role="status">
                 <b id="head"></b>
                 <span id="detail"></span>
                 <span id="clock" class="clock"></span>
               </div>
-              <div class="picks" id="picks"></div>
+              <div class="picks" id="picks" role="group" aria-labelledby="detail"></div>
             </div>
+            <span class="bonus" id="bonus" aria-hidden="true" hidden>+15</span>
+            <div class="picker" id="picker" role="group" aria-labelledby="detail" hidden></div>
           </div>
         </div>
-        <div class="tray">
+        <div class="tray" id="tray">
           <div class="me">
             <div id="me-who" class="me-who"></div>
             <div class="lamps" id="lamps" role="img"></div>
             <span class="me-note" id="lamp-note"></span>
           </div>
-          <div class="hand" id="hand"></div>
+          <div class="hand-box">
+            <div class="hand" id="hand" role="group" aria-label="Your hand"></div>
+            <span class="lock-bar" id="my-bar" hidden></span>
+          </div>
           <div class="play">
             <p>This round <b id="points">0</b></p>
             <div class="play-keys">
@@ -164,6 +169,9 @@
             </div>
           </div>
         </div>
+        <div class="table-shade" id="shade" aria-hidden="true"></div>
+        <div class="table-black" id="black" aria-hidden="true"></div>
+        <div class="table-flash" id="flash" aria-hidden="true"></div>
       </section>
 
       <!-- ---------- World Tycoon's board ---------- -->
