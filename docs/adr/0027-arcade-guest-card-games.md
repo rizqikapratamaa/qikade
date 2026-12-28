@@ -128,3 +128,4 @@ it walks; the reduced-motion rules in `base.css` stop them. Particles and sound 
 - 2026-12-26: rooms gained voice chat, off unless the host turns it on (ADR-0032): one more guest route, nothing stored.
 - 2026-12-27: the four games and voice chat were deployed; rooms and the voice switch were checked in production. `e2e/arcade.spec.js` is still not run.
 - 2026-12-28: Seven Lamps has a new deck and table (ADR-0033), so the rules, the timeout and the file list here changed. Rooms, codes, seats and chat are unchanged: chat is still kept in memory only. `e2e/arcade.spec.js` runs now and passes in all three browser projects.
+- 2026-12-28: the new Seven Lamps deck was deployed and a round was played in production (ADR-0033).
