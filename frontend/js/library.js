@@ -256,8 +256,9 @@ function turnOver(rom) {
     ),
     el("div", { class: "acts" }, play, favourite, btn("Close", () => d.close())),
   );
-  // The shelves were redrawn if the favourite changed, and the button that opened this with them.
-  d.addEventListener("close", () => document.activeElement === document.body && main.querySelector(`[data-more="${CSS.escape(rom.id)}"]`)?.focus({ preventScroll: true }));
+  // Back to the cartridge's dots. The shelves were redrawn if the favourite changed, and the button that
+  // opened this with them; and WebKit gives a clicked button no focus, so it hands focus back to the shelves.
+  d.addEventListener("close", () => [document.body, main].includes(document.activeElement) && main.querySelector(`[data-more="${CSS.escape(rom.id)}"]`)?.focus({ preventScroll: true }));
 }
 
 document.getElementById("account").addEventListener("click", () => {
