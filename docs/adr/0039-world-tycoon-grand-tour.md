@@ -113,3 +113,6 @@ decision set in motion: `tourTime` in `bots.ts` adds up the same lengths `tycoon
 
 - 2026-12-30: created, together with the implementation. The browser tests ran in Chromium only (the
   installed Chrome); the WebKit project has not been run.
+- 2026-12-30: deployed to production and checked there in headless Chrome, desktop and phone width: a game
+  against the computer started, the dice rolled and a die chosen, no console errors. Not checked: Safari, a
+  real phone, or a full game on production.
