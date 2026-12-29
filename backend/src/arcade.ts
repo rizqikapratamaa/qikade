@@ -1,6 +1,6 @@
 /**
  * Arcade rooms (ADR-0027): guest access by invite code, a live stream per seat and in-room chat.
- * A room plays one game for as long as it lives: Seven Lamps, World Tycoon (ADR-0029), Ludo (ADR-0030),
+ * A room plays one game for as long as it lives: Seven Lamps, World Tycoon (ADR-0039), Ludo (ADR-0030),
  * Wolf Moon (ADR-0031) or Candlewick Poker (ADR-0035). The computer can take empty seats in any of them
  * (ADR-0036). If its host allows it, players talk by voice through the server (ADR-0032).
  *
@@ -11,12 +11,12 @@
 import crypto from "node:crypto";
 import type { ServerResponse } from "node:http";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { BOT_NAMES, showTime, think, type Claims } from "./bots.js";
+import { BOT_NAMES, ludoTime, showTime, think, tourTime, type Claims } from "./bots.js";
 import { Match, RuleError, TARGETS, canBank, score, type Card } from "./lamps.js";
-import { LUDO_SEATS, Ludo } from "./ludo.js";
+import { LUDO_SEATS, MODES, Ludo, type Mode } from "./ludo.js";
 import { POKER_SEATS, PRICES, Poker, ROUNDS } from "./poker.js";
 import { suggest } from "./poker-plan.js";
-import { MODES, TYCOON_SEATS, Tycoon, type Dice, type Mode } from "./tycoon.js";
+import { CITIES, TOUR_ROUNDS, TYCOON_SEATS, Tycoon, type Dice } from "./tycoon.js";
 import { SPECIALS, WOLF_SEATS, Wolf, specialsFor, wolvesFor, type Chance, type Special } from "./wolf.js";
 
 /** No 0/O, 1/I/L: codes are read out loud and typed on phones. 31^6 codes. */
@@ -54,7 +54,7 @@ export interface ArcadeTimings {
   turnMs: number; // then the server moves on for a player who is connected
   awayMs: number; // ... and for one who is not
   buyMs: number; // World Tycoon: then a city nobody answered for goes to auction
-  offerMs: number; // ... a trade offer is declined
+  shareMs: number; // ... nobody else wants a share of a new city
   auctionOpenMs: number; // ... an auction with no bid closes
   auctionMs: number; // ... and this long after the last bid, it is sold
   dealMs: number; // Wolf Moon: time to read your card
@@ -70,7 +70,7 @@ export interface ArcadeTimings {
   sweepMs: number;
   pingMs: number; // keeps proxies from closing a quiet stream (Cloudflare: 100 s)
 }
-export const TIMINGS: ArcadeTimings = { turnMs: 45_000, awayMs: 15_000, buyMs: 20_000, offerMs: 30_000, auctionOpenMs: 20_000, auctionMs: 12_000, dealMs: 30_000, nightMs: 45_000, dayMs: 120_000, verdictMs: 8_000, huntMs: 20_000, candleMs: 30_000, beatMs: 1000, unusedMs: 120_000, idleMs: 600_000, lobbyMs: 300_000, sweepMs: 30_000, pingMs: 20_000 };
+export const TIMINGS: ArcadeTimings = { turnMs: 45_000, awayMs: 15_000, buyMs: 20_000, shareMs: 8_000, auctionOpenMs: 12_000, auctionMs: 6_000, dealMs: 30_000, nightMs: 45_000, dayMs: 120_000, verdictMs: 8_000, huntMs: 20_000, candleMs: 30_000, beatMs: 1000, unusedMs: 120_000, idleMs: 600_000, lobbyMs: 300_000, sweepMs: 30_000, pingMs: 20_000 };
 
 interface Seat {
   id: string;
@@ -117,7 +117,7 @@ interface Room {
   speaking: Map<string, number>;
   /** Seven Lamps: the score to reach. */
   target: number;
-  /** World Tycoon and Ludo: how long the game is. */
+  /** Ludo: how long the game is. */
   mode: Mode;
   /** Candlewick Poker: chips for each card left, rounds, and whether four of a kind beats the Twos. */
   price: number;
@@ -241,12 +241,15 @@ export class Arcade {
     const bots = room.seats.filter((s) => s.bot);
     const want = Math.min(count, SEATS[room.game] - people.length);
     for (const s of bots.slice(want)) room.seats.splice(room.seats.indexOf(s), 1);
-    for (let i = bots.length; i < want; i++) {
-      const name = BOT_NAMES.find((n) => !room.seats.some((s) => s.name.toLowerCase() === n.toLowerCase()))!;
-      const taken = (b: number) => room.seats.filter((s) => s.buddy === b).length;
-      const buddy = Array.from({ length: BUDDIES }, (_, b) => b).sort((a, b) => taken(a) - taken(b))[0];
-      this.seat(room, name, buddy, true);
-    }
+    for (let i = bots.length; i < want; i++) this.seatBot(room);
+  }
+
+  private seatBot(room: Room) {
+    const name = BOT_NAMES.find((n) => !room.seats.some((s) => s.name.toLowerCase() === n.toLowerCase()))!;
+    const taken = (b: number) => room.seats.filter((s) => s.buddy === b).length;
+    const buddy = Array.from({ length: BUDDIES }, (_, b) => b).sort((a, b) => taken(a) - taken(b))[0];
+    this.seat(room, name, buddy, true);
+    return room.seats.at(-1)!;
   }
 
   private seat(room: Room, rawName: string, buddy: number, bot = false) {
@@ -340,7 +343,7 @@ export class Arcade {
 
   private deal(room: Room) {
     const ids = room.seats.map((s) => s.id);
-    if (room.game === "tycoon") return new Tycoon(ids, room.mode, this.luck);
+    if (room.game === "tycoon") return new Tycoon(ids, this.luck);
     if (room.game === "ludo") return new Ludo(room.seats.map((s) => ({ id: s.id, color: s.color })), room.mode, this.luck && (() => this.luck!.die()));
     if (room.game === "wolf") return new Wolf(ids, this.specials(room), this.chance);
     if (room.game === "poker") return new Poker(ids, { price: room.price, rounds: room.rounds, bombs: room.bombs });
@@ -392,58 +395,61 @@ export class Arcade {
   }
 
   private actTycoon(room: Room, seat: Seat, type: string, value: unknown) {
-    if (type === "mode") {
-      if (room.host !== seat.id) throw new ArcadeError(403, "host_only");
-      if (room.match) throw new ArcadeError(409, "already_started");
-      if (!MODES.includes(value as Mode)) throw new ArcadeError(400, "bad_value");
-      room.mode = value as Mode;
-      return;
-    }
     const m = room.match;
     if (!(m instanceof Tycoon)) throw new ArcadeError(409, "not_started");
-    const number = () => {
-      if (!Number.isInteger(value)) throw new ArcadeError(400, "bad_value");
-      return value as number;
-    };
+    // The rules check every value themselves.
     switch (type) {
       case "roll":
         return m.roll(seat.id);
-      case "jailfee":
-        return m.payJail(seat.id);
+      case "bonus":
+        return m.bonus(seat.id, value);
+      case "first":
+        return m.first(seat.id, value);
+      case "reroll":
+        return m.reroll(seat.id, value);
+      case "die":
+        return m.choose(seat.id, value);
       case "buy":
-        return m.buy(seat.id);
-      case "pass":
-        return m.pass(seat.id);
+        return m.buy(seat.id, value);
+      case "free":
+        return m.freeStay(seat.id, value);
+      case "sell":
+        return m.sell(seat.id, value);
+      case "fly":
+        return m.fly(seat.id, value);
+      case "festival":
+        return m.festival(seat.id, value);
+      case "upgrade":
+        return m.upgrade(seat.id, value);
+      case "share":
+        return m.invest(seat.id, value);
       case "bid":
-        return m.bid(seat.id, number());
+        return m.bid(seat.id, value);
       case "fold":
         return m.fold(seat.id);
-      case "build":
-        return m.build(seat.id, number());
-      case "sell":
-        return m.sell(seat.id, number());
-      case "mortgage":
-        return m.mortgage(seat.id, number());
-      case "redeem":
-        return m.redeem(seat.id, number());
-      case "trade":
-        if (!value || typeof value !== "object") throw new ArcadeError(400, "bad_value");
-        return m.trade(seat.id, value);
+      case "offer":
+        return m.offer(seat.id, value);
       case "answer":
-        return m.answer(seat.id, value === true);
-      case "giveup":
-        return m.giveUp(seat.id);
-      case "end":
-        return m.end(seat.id);
+        return m.answer(seat.id, value);
+      case "withdraw":
+        return m.withdraw(seat.id);
       default:
         throw new ArcadeError(400, "bad_action");
     }
   }
 
   private actLudo(room: Room, seat: Seat, type: string, value: unknown) {
-    if (type === "mode" || type === "colour") {
+    if (type === "mode" || type === "colour" || type === "bot") {
       if (room.match) throw new ArcadeError(409, "already_started");
-      if (type === "mode") {
+      if (type === "bot") {
+        // A clan the computer plays: seat one there, or send that one away.
+        if (room.host !== seat.id) throw new ArcadeError(403, "host_only");
+        if (![0, 1, 2, 3].includes(value as number)) throw new ArcadeError(400, "bad_value");
+        const there = room.seats.find((s) => s.color === value);
+        if (there && !there.bot) throw new ArcadeError(409, "colour_taken");
+        if (there) room.seats.splice(room.seats.indexOf(there), 1);
+        else this.seatBot(room).color = value as number;
+      } else if (type === "mode") {
         if (room.host !== seat.id) throw new ArcadeError(403, "host_only");
         if (!MODES.includes(value as Mode)) throw new ArcadeError(400, "bad_value");
         room.mode = value as Mode;
@@ -697,48 +703,55 @@ export class Arcade {
     };
   }
 
+  /** Nothing in World Tycoon is secret. Only offers are between the two who trade. */
   private tycoonSnapshot(room: Room, seat: Seat) {
     const m = room.match as Tycoon | null;
-    return {
+    const base = {
       type: "state",
       game: room.game,
       code: room.code,
       you: seat.id,
       host: room.host,
-      mode: room.mode,
-      phase: m ? m.phase : "lobby",
-      turn: m?.turn ?? null,
-      stage: m?.stage ?? null,
-      dice: m?.dice ?? null,
-      winner: m?.winner ?? null,
-      auction: m?.auction ?? null,
-      debt: m?.debt ? { amount: m.debt.amount, to: m.debt.to } : null,
-      offer: m?.offer ?? null,
-      card: m?.card ?? null,
       msLeft: room.deadline ? Math.max(0, room.deadline - Date.now()) : null,
-      gameLeft: m?.gameLeft ?? null,
-      // What may be done with your own land is worked out here, so the browser needs no rules.
-      deeds: [...(m?.deeds ?? [])].map(([at, d]) => ({
+    };
+    if (!m) return { ...base, phase: "lobby", players: room.seats.map((s, i) => ({ id: s.id, name: s.name, buddy: s.buddy, ...presence(s), color: i })) };
+    const s = m.share;
+    const me = seat.id;
+    return {
+      ...base,
+      phase: m.phase,
+      round: m.round,
+      rounds: TOUR_ROUNDS,
+      turn: m.turn,
+      dice: m.dice,
+      winner: m.winner,
+      now: m.now,
+      next: m.next,
+      flag: m.flag,
+      marks: m.marks,
+      ask: m.ask,
+      auction: m.auction,
+      share: s && { space: s.space, by: s.by, cost: m.shareCost(s.space, me), mine: s.yes.includes(me) ? "yes" : s.no.includes(me) ? "no" : s.who.includes(me) ? "open" : null },
+      trades: m.trades.filter((t) => t.from === me || t.to === me).map((t) => ({ ...t, gap: m.judge(t) })),
+      // What is worked out from the rules is worked out here, so the browser needs none of them.
+      deeds: [...m.deeds].map(([at, d]) => ({
         at,
         ...d,
-        ...(d.owner === seat.id && { cannot: { build: m!.cannotBuild(seat.id, at), sell: m!.cannotSell(seat.id, at), mortgage: m!.cannotMortgage(seat.id, at) } }),
+        rent: m.rent(at),
+        nextRent: m.rent(at, m.next),
+        spent: m.spent(at),
+        /** What this city is worth to each player, in seat order: the trade table's meter. */
+        values: m.players.map((p) => m.cityWorth(p.id, at)),
+        ...(d.owner === me && { up: d.level < 3 ? m.upCost(at, me) : null, canUp: m.canUpgrade(at, me), sell: m.sellValue(at) }),
       })),
-      notes: m?.notes.slice(-16) ?? [],
-      players: room.seats.map((s, i) => {
-        const at = m ? m.players.findIndex((x) => x.id === s.id) : i;
-        const p = m?.players[at];
-        return {
-          id: s.id,
-          name: s.name,
-          buddy: s.buddy,
-          ...presence(s),
-          color: at,
-          cash: p?.cash ?? 0,
-          at: p?.at ?? 0,
-          jail: p?.jail ?? 0,
-          bankrupt: p?.bankrupt ?? false,
-          worth: p ? m!.worth(s.id) : 0,
-        };
+      prices: Object.fromEntries(CITIES.filter((at) => !m.deeds.has(at)).map((at) => [at, m.priceNow(at, me)])),
+      order: m.players.map((p) => p.id),
+      history: m.history,
+      notes: m.notes.slice(-32),
+      players: room.seats.map((s) => {
+        const color = m.players.findIndex((x) => x.id === s.id);
+        const { cash, at, cards, busts, craze, half, hand } = m.players[color];
+        return { id: s.id, name: s.name, buddy: s.buddy, ...presence(s), color, cash, at, cards, busts, craze, half, hand, worth: m.worth(s.id) };
       }),
     };
   }
@@ -761,6 +774,8 @@ export class Arcade {
       winner: m?.winner ?? null,
       places: m?.phase === "gameOver" ? m.places() : [],
       msLeft: room.deadline ? Math.max(0, room.deadline - Date.now()) : null,
+      /** How long the incense of one turn burns; msLeft may be more while the table still shows the last one. */
+      wick: this.timings.turnMs,
       notes: m?.notes.slice(-16) ?? [],
       players: room.seats.map((s) => {
         const p = m?.players.find((x) => x.id === s.id);
@@ -910,8 +925,11 @@ export class Arcade {
       const c = m.clock;
       if (!c) return null;
       // An auction waits for everybody, so nobody's connection changes it.
-      if (c.kind === "auction") return { key: c.key, ms: m.auction!.bidder ? this.timings.auctionMs : this.timings.auctionOpenMs };
-      return { key: `${c.key}:${connected}`, ms: patient(c.kind === "buy" ? this.timings.buyMs : c.kind === "offer" ? this.timings.offerMs : this.timings.turnMs) };
+      // The clock starts once the pages have shown what led here.
+      const show = (tourTime(m) * this.timings.beatMs) / 1000;
+      if (c.kind === "auction") return { key: c.key, ms: m.auction!.bidder ? this.timings.auctionMs : show + this.timings.auctionOpenMs };
+      if (c.kind === "share") return { key: c.key, ms: show + this.timings.shareMs };
+      return { key: `${c.key}:${connected}`, ms: show + patient(c.kind === "buy" ? this.timings.buyMs : this.timings.turnMs) };
     }
     if (!id) return null;
     if (m instanceof Poker) {
@@ -920,6 +938,7 @@ export class Arcade {
       const show = (showTime(m) * this.timings.beatMs) / 1000;
       return { key: `${id}:${m.notes.at(-1)?.seq ?? 0}:${connected}:${idle}`, ms: show + (idle ? this.timings.awayMs : patient(this.timings.candleMs)) };
     }
+    if (m instanceof Ludo) return { key: `${id}:${m.notes.at(-1)?.seq ?? 0}:${connected}`, ms: (ludoTime(m) * this.timings.beatMs) / 1000 + patient(this.timings.turnMs) };
     // Same decision and same connection as before: the clock keeps running.
     return { key: `${id}:${m!.notes.at(-1)?.seq ?? 0}:${connected}`, ms: patient(this.timings.turnMs) };
   }

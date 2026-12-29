@@ -235,26 +235,51 @@ export const sfx = {
     }),
   sad: () => play((t, b) => notes(b, t, [67, 66, 65, 60], 0.18, 0.34, { type: "sawtooth", gain: 0.045 })),
 
-  // Ludo: wooden and bouncy.
-  /** A pawn leaves the yard. */
-  out: () =>
-    play((t, b) => {
-      tone(b, 260, t, 0.22, { type: "triangle", gain: 0.14, slide: 2.6 });
-      tone(b, hz(84), t + 0.18, 0.25, { gain: 0.09 });
-    }),
+  // Ludo: Shadow Village (ADR-0038): wood, paper and steel.
   /** One square; the pitch climbs with every square of the walk. */
   hop: (n = 1) =>
     play((t, b) => {
       tone(b, hz(67 + n * 2), t, 0.09, { type: "triangle", gain: 0.12, slide: 0.8 });
       noise(b, t, 0.03, { gain: 0.07, from: 2200, q: 3 });
     }),
-  /** Sent home: a whistle falling, then the thud. */
-  capture: () =>
+  /** A six: a drum and a shout of bells. */
+  six: () => play((t, b) => (tone(b, 95, t, 0.3, { type: "triangle", gain: 0.3, slide: 0.5 }), notes(b, t + 0.04, [79, 84, 91], 0.07, 0.35, { type: "square", gain: 0.045 }))),
+  /** Gone in smoke, and down on the first square. */
+  vanish: () =>
     play((t, b) => {
-      tone(b, 1100, t, 0.45, { gain: 0.11, slide: 0.18 });
-      tone(b, 90, t + 0.4, 0.22, { type: "triangle", gain: 0.3, slide: 0.5 });
-      noise(b, t + 0.4, 0.12, { gain: 0.18, from: 700 });
+      noise(b, t + 0.06, 0.4, { gain: 0.16, from: 600, to: 4200, q: 0.8 });
+      tone(b, 130, t + 0.68, 0.22, { type: "triangle", gain: 0.28, slide: 0.5 });
+      noise(b, t + 0.68, 0.1, { gain: 0.16, from: 900 });
     }),
+  barrier: () => play((t, b) => (notes(b, t, [74, 81, 86], 0.06, 0.8, { gain: 0.07 }), noise(b, t, 0.4, { gain: 0.05, from: 5200, to: 1600, q: 2 }))),
+  again: () => play((t, b) => (notes(b, t, [76, 76, 83], 0.09, 0.2, { type: "square", gain: 0.045 }), tone(b, 110, t, 0.18, { type: "triangle", gain: 0.24, slide: 0.6 }))),
+  gong: () =>
+    play((t, b) => {
+      for (const [m, gain] of [[45, 0.2], [57, 0.1], [64.3, 0.06], [71.4, 0.04]]) tone(b, hz(m), t, 1.9, { gain });
+      notes(b, t + 0.3, [72, 79, 84, 88], 0.08, 0.35, { type: "triangle", gain: 0.08 });
+    }),
+  /** The picture stops: a capture. */
+  freeze: () => play((t, b) => (tone(b, 70, t, 0.5, { type: "sawtooth", gain: 0.16, slide: 0.6 }), noise(b, t, 0.28, { gain: 0.2, from: 5200, to: 500, q: 0.8 }), noise(b, t + 0.3, 0.2, { gain: 0.14, from: 600, to: 3400, q: 1 }))),
+  /** One stroke through everything. */
+  slash: () =>
+    play((t, b) => {
+      noise(b, t, 0.13, { gain: 0.34, from: 1800, to: 9000, q: 1.6 });
+      tone(b, 2100, t + 0.04, 0.5, { gain: 0.05, slide: 1.2 });
+      tone(b, 62, t + 0.09, 0.5, { gain: 0.34, slide: 0.5 });
+    }),
+  /** Paper folds, twice, and flutters off. */
+  fold: () =>
+    play((t, b) => {
+      for (const at of [0, 0.13]) noise(b, t + at, 0.09, { gain: 0.2, from: 3200, to: 6400, q: 1.4 });
+      for (let k = 0; k < 6; k++) noise(b, t + 0.3 + k * 0.12, 0.07, { gain: 0.09, from: 1500 + k * 180, q: 1.2 });
+    }),
+  /** Seven strokes of a wide brush, for the winner's sky. */
+  paint: () =>
+    play((t, b) => {
+      tone(b, 55, t, 1.2, { gain: 0.2, slide: 1.5, attack: 0.3 });
+      for (let k = 0; k < 7; k++) noise(b, t + 0.7 + k * 0.35, 0.3, { gain: 0.12, from: 700 + (k % 3) * 350, to: 2600, q: 0.9 });
+    }),
+  firework: () => play((t, b) => (noise(b, t, 0.5, { gain: 0.16, from: 2600, to: 160, type: "lowpass" }), noise(b, t + 0.12, 0.45, { gain: 0.05, from: 6800, type: "highpass" }))),
   arrive: () => play((t, b) => notes(b, t, [72, 79, 84, 88, 91], 0.07, 0.3, { type: "triangle", gain: 0.11 })),
   miss: () => play((t, b) => notes(b, t, [64, 60], 0.13, 0.2, { type: "triangle", gain: 0.07 })),
 

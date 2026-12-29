@@ -70,8 +70,8 @@
             <span class="stand-cap">World Tycoon</span>
           </div>
           <div class="stand stand-box">
-            <button type="button" class="box-link" id="box-ludo" aria-label="Ludo" aria-pressed="false"></button>
-            <span class="stand-cap">Ludo</span>
+            <button type="button" class="box-link" id="box-ludo" aria-label="Ludo: Shadow Village" aria-pressed="false"></button>
+            <span class="stand-cap">Ludo: Shadow Village</span>
           </div>
           <div class="stand stand-box">
             <button type="button" class="box-link" id="box-wolf" aria-label="Wolf Moon" aria-pressed="false"></button>
@@ -100,6 +100,7 @@
       <section id="lobby" class="lobby" hidden aria-label="Lobby">
         <div class="invite">
           <div class="invite-code">
+            <span class="wf-welcome">Welcome to <b>Pine Hollow</b></span>
             <h1>Your invite code</h1>
             <p id="lobby-code"></p>
           </div>
@@ -188,44 +189,11 @@
         <div class="table-flash" id="flash" aria-hidden="true"></div>
       </section>
 
-      <!-- ---------- World Tycoon's board ---------- -->
-      <section id="ty-table" class="ty-table" hidden aria-label="World Tycoon">
-        <div class="ty-tools">
-          <h1>WORLD TYCOON</h1>
-          <button type="button" class="ty-tool" id="ty-rotate">Rotate board</button>
-          <button type="button" class="ty-tool" id="ty-flat">Top view</button>
-        </div>
-        <div class="ty-plates" id="ty-plates"></div>
-        <div class="ty-view" id="ty-view"></div>
-        <div id="ty-event" aria-live="polite"></div>
-        <div class="ty-panel" id="ty-panel"></div>
-        <div class="ty-bar">
-          <div class="ty-dice" id="ty-dice" aria-hidden="true"></div>
-          <div class="ty-status" role="status">
-            <b id="ty-head"></b>
-            <span id="ty-detail"></span>
-            <span class="ty-clock" id="ty-clock"></span>
-          </div>
-          <div class="ty-actions" id="ty-actions"></div>
-        </div>
-      </section>
+      <!-- ---------- World Tycoon: Grand Tour: tycoon-view.js builds the table ---------- -->
+      <section id="ty-table" class="ty-table" hidden aria-label="World Tycoon"></section>
 
-      <!-- ---------- Ludo ---------- -->
-      <section id="lu-table" class="lu-table" hidden aria-label="Ludo">
-        <div class="lu-stage">
-          <div class="lu-players" id="lu-players"></div>
-          <div class="lu-view" id="lu-view"><button type="button" class="ty-tool lu-flat" id="lu-flat">Top view</button></div>
-        </div>
-        <div class="ty-bar lu-bar">
-          <div class="lu-die" id="lu-die" aria-hidden="true"></div>
-          <div class="ty-status" role="status">
-            <b id="lu-head"></b>
-            <span id="lu-detail"></span>
-            <span class="ty-clock" id="lu-clock"></span>
-          </div>
-          <button type="button" class="key go big" id="lu-roll">Roll dice</button>
-        </div>
-      </section>
+      <!-- ---------- Ludo: Shadow Village: ludo-view.js builds the table ---------- -->
+      <section id="lu-table" class="lu-table" hidden aria-label="Ludo: Shadow Village"></section>
 
       <!-- ---------- Wolf Moon ---------- -->
       <section id="wf-table" class="wf-table" hidden aria-label="Wolf Moon">
@@ -239,7 +207,11 @@
           <div class="wf-square">
             <div class="wf-ground" aria-hidden="true"></div>
             <div class="wf-seats" id="wf-seats"></div>
-            <div class="wf-status" role="status"><b id="wf-head"></b><span id="wf-detail"></span></div>
+            <div class="wf-middle">
+              <div class="wf-mirror" id="wf-mirror" hidden></div>
+              <div class="wf-board" id="wf-board" hidden><b>Diner</b><ul aria-label="Votes on the noticeboard"></ul></div>
+              <div class="wf-status" role="status"><b id="wf-head"></b><span id="wf-detail"></span></div>
+            </div>
           </div>
           <div class="wf-bar">
             <span class="wf-role" id="wf-role" aria-hidden="true"></span>
@@ -248,6 +220,7 @@
           </div>
         </section>
         <section class="wf-end" id="wf-end" aria-label="Who was who" hidden></section>
+        <div class="wf-cut" id="wf-cut" hidden></div>
       </section>
 
       <!-- ---------- Candlewick Poker: poker-view.js builds the table ---------- -->

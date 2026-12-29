@@ -1,231 +1,263 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Arcade, TIMINGS } from "../src/arcade.js";
-import { DECKS, LIMIT_MS, SPACES, START_CASH, Tycoon, type CardId, type Dice, type Mode } from "../src/tycoon.js";
+import { think } from "../src/bots.js";
+import { BOARD, CARDS, CITIES, REGIONS, RULES, SPACES, TOUR_ROUNDS, Tycoon, type CardId, type Dice, type EVENTS } from "../src/tycoon.js";
 
-/** Dice that fall as written, two at a time, and cards in a chosen order. */
-function rigged(rolls: number[], cards: CardId[] = []): Dice {
+/** Dice that fall as written; everything picked at random is the first of its list unless asked for. */
+function rigged(rolls: number[] = [], picks: unknown[] = []): Dice {
   const faces = [...rolls];
+  const wanted = [...picks];
   return {
     die: () => {
       const face = faces.shift();
       assert.ok(face, "the test ran out of dice");
       return face;
     },
-    cards: (ids) => [...cards.filter((c) => ids.includes(c)), ...ids],
+    pick: (list) => {
+      const i = list.indexOf(wanted[0] as never);
+      return i < 0 ? list[0] : (wanted.shift(), list[i]);
+    },
   };
 }
-const game = (rolls: number[], { ids = ["a", "b"], mode = "classic" as Mode, cards = [] as CardId[], now = () => 0 } = {}) => new Tycoon(ids, mode, rigged(rolls, cards), now);
-const own = (m: Tycoon, owner: string, ...spots: number[]) => spots.forEach((at) => m.deeds.set(at, { owner, level: 0, mortgaged: false }));
 
-test("the board has 40 spaces, 22 cities in eight colours, and each deck six cards", () => {
-  assert.equal(SPACES.length, 40);
-  assert.equal(SPACES.filter((s) => s.kind === "city").length, 22);
-  assert.equal(SPACES.filter((s) => s.kind === "transport").length, 4);
-  assert.equal(SPACES.filter((s) => s.kind === "utility").length, 2);
-  assert.equal(DECKS.chance.length, 6);
-  assert.equal(DECKS.fund.length, 6);
+/** A table with no cities dealt and no events, so that each test sets up its own. */
+function table(rolls: number[] = [], ids = ["a", "b"]) {
+  const m = new Tycoon(ids, rigged(rolls));
+  m.deeds.clear();
+  for (const p of m.players) p.cash = 1200;
+  m.now = m.next = null;
+  return m;
+}
+const own = (m: Tycoon, owner: string, ...spots: number[]) => spots.forEach((at) => m.deeds.set(at, { owner, level: 0, shares: [] }));
+const kinds = (m: Tycoon) => m.notes.map((n) => n.kind);
+/** Roll, and go by the given number. */
+function move(m: Tycoon, id: string, steps: number) {
+  if (m.ask!.kind === "first") m.first(id, 0);
+  else m.roll(id);
+  m.choose(id, steps);
+}
+
+test("the board is a square of 24: four corners and twenty cities in eight regions", () => {
+  assert.equal(SPACES.length, BOARD);
+  assert.equal(SPACES.filter((s) => s.kind === "city").length, 20);
+  assert.equal(CITIES.length, 20);
+  assert.equal(REGIONS.length, 8);
+  assert.deepEqual([0, 6, 12, 18].map((at) => SPACES[at].kind), ["station", "airport", "festival", "customs"]);
 });
 
-test("landing on a free city offers it; buying ends the turn, and the next visitor pays rent", () => {
-  const m = game([1, 2, 1, 2]);
+test("the opening deal: the same number of cities each, never two of one region, and paid for", () => {
+  for (let run = 0; run < 50; run++) {
+    const ids = ["a", "b", "c", "d", "e", "f"].slice(0, 2 + (run % 5));
+    const m = new Tycoon(ids);
+    ids.forEach((id, i) => {
+      const mine = m.cities(id);
+      assert.equal(mine.length, RULES.deal[ids.length]);
+      assert.equal(new Set(mine.map((at) => (SPACES[at] as { region: number }).region)).size, mine.length);
+      const paid = mine.reduce((n, at) => n + (SPACES[at] as { price: number }).price, 0);
+      // The first turn may already have paid a later seat nothing more than its bonus.
+      assert.equal(m.player(id).cash, RULES.start + RULES.seatBonus[ids.length] * i - paid);
+      assert.equal(m.worth(id), m.player(id).cash + paid);
+    });
+  }
+});
+
+test("the die: one, the other, or both; a double offers the number and twice it", () => {
+  const m = table([2, 5]);
   assert.throws(() => m.roll("b"), /not_your_turn/);
   m.roll("a");
-  assert.equal(m.stage, "buy");
-  assert.throws(() => m.end("a"), /not_now/);
-  m.buy("a");
-  assert.equal(m.player("a").cash, START_CASH - 100);
-  assert.equal(m.stage, "end");
-  m.end("a");
-  m.roll("b");
-  assert.equal(m.player("b").cash, START_CASH - 8);
-  assert.equal(m.player("a").cash, START_CASH - 100 + 8);
-  assert.equal(m.stage, "end");
+  assert.deepEqual(m.ask, { kind: "die", player: "a", options: [2, 5, 7] });
+  assert.throws(() => m.choose("a", 6), /bad_value/);
+  m.choose("a", 7);
+  assert.equal(m.player("a").at, 7);
+
+  const d = table([3, 3]);
+  d.roll("a");
+  assert.deepEqual((d.ask as { options: number[] }).options, [3, 6]);
 });
 
-test("a full colour set doubles plain rent, houses go up evenly and are sold evenly", () => {
-  const m = game([]);
+test("a free city may be bought; turning it down puts it up for auction for everybody", () => {
+  const m = table([3, 4]);
+  move(m, "a", 3);
+  assert.deepEqual(m.ask, { kind: "buy", player: "a", space: 3, cost: 160 });
+  m.buy("a", true);
+  assert.equal(m.deeds.get(3)!.owner, "a");
+  assert.equal(m.player("a").cash, 1200 - 160);
+
+  const n = table([3, 4]);
+  move(n, "a", 4);
+  n.buy("a", false);
+  assert.equal(n.auction!.space, 4);
+  assert.equal(n.auction!.min, 90); // half of 170, to the ten
+  assert.throws(() => n.bid("b", 80), /bid_too_low/);
+  assert.throws(() => n.bid("b", 1300), /no_money/);
+  n.bid("b", 90);
+  assert.throws(() => n.bid("b", 100), /not_now/);
+  assert.throws(() => n.bid("a", 90), /bid_too_low/);
+  n.bid("a", 110);
+  n.fold("b");
+  assert.equal(n.auction, null);
+  assert.equal(n.deeds.get(4)!.owner, "a");
+  assert.equal(n.player("a").cash, 1200 - 110);
+  assert.ok(kinds(n).includes("won"));
+});
+
+test("rent goes to the owner, a tenth to each share, and the landmark is one a region", () => {
+  const m = table([3, 4], ["a", "b", "c"]);
+  own(m, "b", 3, 4);
+  m.deeds.get(3)!.shares = ["c"];
+  move(m, "a", 3);
+  const rent = 60; // 35% of 160, to the ten
+  assert.equal(m.player("a").cash, 1200 - rent);
+  assert.equal(m.player("c").cash, 1200 + 10);
+  assert.equal(m.player("b").cash, 1200 + rent - 10);
+
+  m.deeds.get(3)!.level = 2;
+  m.deeds.get(4)!.level = 2;
+  assert.ok(m.canUpgrade(3, "b"));
+  m.marks[1] = "b";
+  assert.ok(!m.canUpgrade(4, "b"), "one landmark a region");
+  m.marks[1] = null;
+  m.deeds.delete(4);
+  assert.ok(!m.canUpgrade(3, "b"), "a landmark needs two cities of its region");
+});
+
+test("events, the festival flag and the cap change the rent", () => {
+  const m = table();
   own(m, "a", 1);
-  assert.equal(m.rent(1, 0), 6);
-  assert.equal(m.cannotBuild("a", 1), "need_colour_set");
-  own(m, "a", 3);
-  assert.equal(m.rent(1, 0), 12);
-  m.build("a", 1);
-  assert.equal(m.rent(1, 0), 30);
-  assert.throws(() => m.build("a", 1), /build_evenly/);
-  m.build("a", 3);
-  m.build("a", 1);
-  assert.throws(() => m.sell("a", 3), /build_evenly/);
-  assert.throws(() => m.mortgage("a", 3), /sell_houses_first/);
-  assert.equal(m.player("a").cash, START_CASH - 150);
-  m.sell("a", 1);
-  assert.equal(m.player("a").cash, START_CASH - 125);
+  assert.equal(m.rent(1), 50);
+  m.now = { kind: "boom", region: 0 };
+  assert.equal(m.rent(1), 110);
+  m.now = { kind: "storm", region: 0 };
+  assert.equal(m.rent(1), 30);
+  assert.ok(!m.canUpgrade(1, "a"), "nothing is built in a storm");
+  m.now = null;
+  m.flag = 1;
+  assert.equal(m.rent(1), 110);
+  m.deeds.get(1)!.level = 3;
+  m.player("a").craze = 1;
+  assert.equal(m.rent(1), RULES.cap);
 });
 
-test("a double rolls again, a third one goes to jail, and a double gets out", () => {
-  const m = game([3, 3, 4, 4, 1, 1, 1, 2, 2, 2]);
-  own(m, "a", 6, 14);
-  m.roll("a");
-  assert.equal(m.stage, "roll");
-  m.roll("a");
-  assert.equal(m.player("a").at, 14);
-  m.roll("a");
-  assert.equal(m.player("a").jail, 1);
-  assert.equal(m.player("a").at, 10);
-  m.end("a");
-  m.roll("b");
-  m.buy("b");
-  m.end("b");
-  m.roll("a");
-  assert.equal(m.player("a").jail, 0);
-  assert.equal(m.player("a").at, 14);
-  assert.equal(m.stage, "end", "leaving jail by a double does not roll again");
-});
-
-test("the third miss in jail pays the fee and moves", () => {
-  const m = game([1, 2]);
-  Object.assign(m.player("a"), { at: 10, jail: 3 });
-  own(m, "a", 13);
-  m.roll("a");
-  assert.equal(m.player("a").jail, 0);
-  assert.equal(m.player("a").at, 13);
-  assert.equal(m.player("a").cash, START_CASH - 50);
-});
-
-test("passing Start pays 200, and the airport card collects it on the way round", () => {
-  const m = game([1, 2, 3, 4], { cards: ["flight"] });
-  m.player("a").at = 39;
-  m.roll("a");
-  assert.equal(m.player("a").cash, START_CASH + 200 + 150, "39 to City Fund passes Start, and the card is a bank error");
-  const chance = game([3, 4], { cards: ["flight"] });
-  chance.player("a").at = 29;
-  chance.roll("a");
-  assert.equal(chance.player("a").at, 35);
-  assert.equal(chance.player("a").cash, START_CASH + 200);
-  assert.equal(chance.stage, "buy");
-});
-
-test("an auction goes to the highest bid once everyone else is out", () => {
-  const m = game([1, 2], { ids: ["a", "b", "c"] });
-  m.roll("a");
-  m.pass("a");
-  assert.equal(m.stage, "auction");
-  assert.equal(m.waitingFor, null);
-  assert.throws(() => m.bid("b", 5), /bid_too_low/);
-  assert.throws(() => m.bid("b", START_CASH + 1), /no_money/);
-  m.bid("b", 40);
-  assert.throws(() => m.bid("b", 50), /already_highest/);
-  m.bid("c", 60);
-  m.fold("a");
-  m.fold("b");
-  assert.equal(m.auction, null);
-  assert.deepEqual(m.deeds.get(3), { owner: "c", level: 0, mortgaged: false });
-  assert.equal(m.player("c").cash, START_CASH - 60);
-  assert.equal(m.turn, "a");
-  assert.equal(m.stage, "end");
-});
-
-test("an auction nobody bids in leaves the city free", () => {
-  const m = game([1, 2]);
-  m.roll("a");
-  m.pass("a");
-  m.auto();
-  assert.equal(m.deeds.size, 0);
-  assert.equal(m.stage, "end");
-});
-
-test("a debt waits until the money is raised, then pays itself", () => {
-  const m = game([1, 3]);
-  m.player("a").cash = 50;
-  own(m, "a", 39);
-  m.roll("a"); // income tax, 200
-  assert.equal(m.stage, "debt");
-  assert.throws(() => m.end("a"), /not_now/);
-  m.mortgage("a", 39);
-  assert.equal(m.debt, null);
-  assert.equal(m.player("a").cash, 50 + 225 - 200);
-  assert.equal(m.stage, "end");
-});
-
-test("a silent debtor has land mortgaged for them, and goes bankrupt only when that is not enough", () => {
-  const rich = game([1, 3]);
-  rich.player("a").cash = 0;
-  own(rich, "a", 39);
-  rich.roll("a");
-  rich.auto();
-  assert.equal(rich.player("a").bankrupt, false);
-  assert.equal(rich.deeds.get(39)!.mortgaged, true);
-
-  const poor = game([1, 3], { ids: ["a", "b", "c"] });
-  poor.player("a").cash = 10;
-  own(poor, "a", 1);
-  poor.roll("a");
-  poor.auto();
-  assert.equal(poor.player("a").bankrupt, true);
-  assert.equal(poor.deeds.size, 0);
-  assert.equal(poor.turn, "b");
-  assert.equal(poor.phase, "playing");
-});
-
-test("going bankrupt to a player hands them everything; a quick game is counted there", () => {
-  const m = game([1, 2], { ids: ["a", "b", "c"], mode: "quick" });
+test("short of money: sell at half; still short, the bank starts you again and the score pays", () => {
+  const m = table([3, 4]);
+  own(m, "a", 1);
   own(m, "b", 3);
-  own(m, "a", 5);
-  m.deeds.set(3, { owner: "b", level: 5, mortgaged: false });
+  m.deeds.get(3)!.level = 2;
   m.player("a").cash = 20;
-  m.roll("a");
-  assert.equal(m.stage, "debt");
-  m.giveUp("a");
-  assert.equal(m.deeds.get(5)!.owner, "b");
-  assert.equal(m.phase, "gameOver");
-  assert.equal(m.winner, "b");
+  m.player("a").cards = ["grant"];
+  move(m, "a", 3);
+  assert.deepEqual(m.ask, { kind: "sell", player: "a", owed: m.rent(3) - 20 });
+  assert.throws(() => m.sell("a", 3), /not_yours/);
+  m.sell("a", 1);
+  const p = m.player("a");
+  assert.equal(p.busts, 1);
+  assert.equal(p.cash, RULES.grant);
+  assert.equal(p.at, 0);
+  assert.equal(m.cities("a").length, 0);
+  assert.equal(m.worth("a"), RULES.grant - RULES.penalty);
+  assert.equal(m.phase, "playing", "nobody is out");
 });
 
-test("a classic game goes on until one is left; any game is counted when the time is up", () => {
-  const m = game([1, 3]);
-  m.player("a").cash = 0;
-  m.roll("a");
-  m.giveUp("a");
-  assert.equal(m.phase, "gameOver");
-  assert.equal(m.winner, "b");
-
-  let at = 0;
-  const timed = game([1, 2], { now: () => at });
-  timed.roll("a");
-  timed.buy("a");
-  at = LIMIT_MS;
-  timed.end("a");
-  assert.equal(timed.phase, "gameOver");
-  assert.equal(timed.winner, "a");
+test("shares are asked for without holding up the turn; the two with the least get in", () => {
+  const m = table([3, 4, 1, 2], ["a", "b", "c", "d"]);
+  m.player("b").cash = 2000;
+  m.player("c").cash = 900;
+  m.player("d").cash = 1000;
+  move(m, "a", 3);
+  m.buy("a", true);
+  assert.equal(m.share!.space, 3);
+  assert.throws(() => m.invest("a", true), /not_now/);
+  m.invest("b", true);
+  m.invest("c", true);
+  // The turn goes on meanwhile; only its end waits for the one who has not said.
+  assert.equal(m.ask!.kind, "upgrade");
+  m.upgrade("a", -1);
+  assert.equal(m.turn, "a");
+  assert.equal(m.ask!.kind, "shares");
+  assert.throws(() => m.invest("c", true), /not_now/);
+  m.invest("d", true);
+  assert.deepEqual(m.deeds.get(3)!.shares, ["c", "d"]);
+  assert.equal(m.turn, "b");
+  const cost = m.shareCost(3, "c");
+  assert.equal(m.player("c").cash, 900 - cost);
+  assert.equal(m.player("a").cash, 1200 - 160 + cost * 2);
 });
 
-test("trades change hands only when the other side says yes", () => {
-  const m = game([]);
+test("a trade changes hands at any time, only when the other side says yes", () => {
+  const m = table();
   own(m, "a", 1);
-  own(m, "b", 6);
-  assert.throws(() => m.trade("a", { to: "b", give: [6], get: [], cash: 0 }), /bad_trade/);
-  assert.throws(() => m.trade("a", { to: "a", give: [1], get: [], cash: 0 }), /bad_trade/);
-  assert.throws(() => m.trade("a", { to: "b", give: [1], get: [6], cash: START_CASH + 1 }), /bad_trade/);
-  assert.throws(() => m.trade("a", { to: "b", give: "1", get: [6], cash: 0 }), /bad_trade/);
-  m.trade("a", { to: "b", give: [1], get: [6], cash: 100 });
-  assert.equal(m.waitingFor, "b");
-  assert.throws(() => m.roll("a"), /not_now/);
-  assert.throws(() => m.answer("a", true), /not_your_offer/);
-  m.answer("b", true);
+  own(m, "b", 3);
+  const offer = { to: "b", give: [1], get: [3], cash: 100 };
+  assert.throws(() => m.offer("a", { ...offer, give: [3] }), /bad_trade/);
+  assert.throws(() => m.offer("a", { ...offer, cash: 5000 }), /bad_trade/);
+  assert.throws(() => m.offer("a", { ...offer, give: [], get: [] }), /bad_trade/);
+  assert.throws(() => m.offer("a", { ...offer, to: "a" }), /bad_trade/);
+  m.offer("a", offer);
+  assert.equal(m.turn, "a", "the turn goes on");
+  const id = m.trades[0].id;
+  assert.throws(() => m.answer("a", { id, yes: true }), /not_your_offer/);
+  m.answer("b", { id, yes: true });
   assert.equal(m.deeds.get(1)!.owner, "b");
-  assert.equal(m.deeds.get(6)!.owner, "a");
-  assert.equal(m.player("a").cash, START_CASH - 100);
-  m.trade("a", { to: "b", give: [6], get: [], cash: 0 });
-  m.auto();
-  assert.equal(m.deeds.get(6)!.owner, "a", "no answer is a no");
+  assert.equal(m.deeds.get(3)!.owner, "a");
+  assert.equal(m.player("a").cash, 1100);
+  assert.equal(m.player("b").cash, 1300);
+  m.offer("b", { to: "a", give: [1], get: [], cash: 0 });
+  m.offer("b", { to: "a", give: [1], get: [], cash: 0 });
+  m.offer("b", { to: "a", give: [1], get: [], cash: 0 });
+  assert.throws(() => m.offer("b", { to: "a", give: [1], get: [], cash: 0 }), /too_many_offers/);
+  assert.equal(m.trades.length, 1, "a new offer takes the place of the old");
 });
 
-test("a player who leaves gives their land back, and the last one left wins", () => {
-  const m = game([1, 2], { ids: ["a", "b", "c"] });
-  m.roll("a");
-  m.buy("a");
+test("the next world event is known one round ahead, and last place picks a bonus card", () => {
+  const picks: (CardId | (typeof EVENTS)[number])[] = ["wind", "grant", "halfbuild"];
+  const m = new Tycoon(["a", "b", "c"], rigged(Array(400).fill(1), picks));
+  assert.equal(m.now, null);
+  assert.equal(m.next!.kind, "wind");
+  let bonus = null;
+  while (m.round === 1) m.auto();
+  for (let i = 0; i < 10 && !bonus; i++) {
+    if (m.ask!.kind === "bonus") bonus = m.ask;
+    else m.auto();
+  }
+  assert.equal(m.now!.kind, "wind");
+  assert.ok(bonus);
+  assert.deepEqual((bonus as { cards: CardId[] }).cards, ["grant", "halfbuild"]);
+  assert.equal(bonus!.player, m.ranking().at(-1));
+});
+
+test("fifteen rounds, then the richest wins; a table left alone gets there", () => {
+  for (let run = 0; run < 60; run++) {
+    const ids = ["a", "b", "c", "d", "e", "f"].slice(0, 2 + (run % 5));
+    const m = new Tycoon(ids);
+    let steps = 0;
+    while (m.phase === "playing") {
+      // Half the tables are played by the computer in every seat, half are left alone.
+      const next = run % 2 ? think({ match: m, bots: new Set(ids), fresh: [], claims: [], nameOf: String }) : null;
+      if (next) next.act();
+      else m.auto();
+      assert.ok(++steps < 3000, "stuck");
+      for (const p of m.players) assert.ok(Number.isInteger(p.cash) && p.cash >= 0, `cash ${p.cash}`);
+      for (const [, d] of m.deeds) assert.ok(d.level >= 0 && d.level <= 3 && d.shares.length <= 2 && !d.shares.includes(d.owner));
+      assert.equal(new Set(m.marks.filter((x) => x !== null)).size <= ids.length, true);
+    }
+    assert.equal(m.round, TOUR_ROUNDS);
+    assert.equal(m.history.length, TOUR_ROUNDS + 1);
+    assert.equal(m.winner, m.ranking()[0]);
+    assert.equal(m.ask, null);
+  }
+  assert.equal(CARDS.length, 6);
+});
+
+test("a player who leaves gives their cities back, and one left alone has won", () => {
+  const m = table([3, 4], ["a", "b", "c"]);
+  own(m, "a", 1, 2);
+  m.deeds.get(2)!.level = 3;
+  m.marks[0] = "a";
+  move(m, "a", 3);
   m.remove("a");
-  assert.equal(m.deeds.size, 0);
+  assert.equal(m.cities("a").length, 0);
+  assert.equal(m.marks[0], null);
   assert.equal(m.turn, "b");
   assert.equal(m.phase, "playing");
   m.remove("c");
@@ -233,42 +265,31 @@ test("a player who leaves gives their land back, and the last one left wins", ()
   assert.equal(m.winner, "b");
 });
 
-test("a table left alone plays itself to the end without getting stuck", () => {
-  for (let run = 0; run < 40; run++) {
-    let at = 0;
-    const m = new Tycoon(["a", "b", "c", "d"], run % 2 ? "quick" : "classic", undefined, () => at);
-    let steps = 0;
-    while (m.phase === "playing") {
-      if (m.stage === "buy" && steps % 3) m.player(m.turn).cash >= 100 ? (m.auction ?? tryBuy(m)) : m.auto();
-      else m.auto();
-      at += 5000;
-      assert.ok(++steps < 5000, "stuck");
-      for (const p of m.players) assert.ok(Number.isInteger(p.cash) && p.cash >= 0, `cash ${p.cash}`);
-    }
-    assert.ok(m.winner);
-  }
-});
-function tryBuy(m: Tycoon) {
-  const price = (SPACES[m.player(m.turn).at] as { price: number }).price;
-  if (m.player(m.turn).cash >= price) m.buy(m.turn);
-  else m.auto();
-}
-
-test("a room plays the game it was opened for, and its clock moves on for silent players", async () => {
-  const arcade = new Arcade({ ...TIMINGS, awayMs: 10, auctionOpenMs: 10, unusedMs: 5000 }, undefined, rigged([1, 2, 1, 2, 2, 3]));
+test("a room plays it: its clock moves on for silent players, and offers stay between two", async () => {
+  const arcade = new Arcade({ ...TIMINGS, awayMs: 5, auctionOpenMs: 5, shareMs: 5, turnMs: 5, buyMs: 5, beatMs: 0.001, unusedMs: 5000 });
   const host = arcade.create("a", 0, "", "tycoon");
   assert.equal(host.game, "tycoon");
   const guest = arcade.join(host.code, "b", 1);
+  arcade.join(host.code, "c", 2);
   const { room, seat } = arcade.enter(host.code, host.token);
-  assert.throws(() => arcade.act(room, seat, "draw", undefined), /bad_action|not_started/);
-  arcade.act(room, seat, "mode", "quick");
-  assert.throws(() => arcade.act(room, arcade.enter(host.code, guest.token).seat, "mode", "classic"), /host_only/);
+  const other = arcade.enter(host.code, guest.token).seat;
+  assert.throws(() => arcade.act(room, seat, "roll", undefined), /not_started/);
+  assert.throws(() => arcade.act(room, seat, "mode", "quick"), /not_started|bad_action/);
   arcade.act(room, seat, "start", undefined);
-  await new Promise((r) => setTimeout(r, 70));
-  const view = arcade.snapshot(room, seat) as { game: string; mode: string; players: { at: number }[]; notes: { kind: string }[] };
+
+  const m = room.match as Tycoon;
+  arcade.act(room, seat, "offer", { to: other.id, give: [m.cities(seat.id)[0]], get: [], cash: 0 });
+  const third = room.seats[2];
+  const trades = (s: typeof seat) => (arcade.snapshot(room, s) as unknown as { trades: unknown[] }).trades.length;
+  assert.equal(trades(seat), 1);
+  assert.equal(trades(other), 1);
+  assert.equal(trades(third), 0);
+
+  await new Promise((r) => setTimeout(r, 120));
+  const view = arcade.snapshot(room, seat) as unknown as { game: string; round: number; players: unknown[]; prices: object };
   assert.equal(view.game, "tycoon");
-  assert.equal(view.mode, "quick");
-  assert.ok(view.notes.some((n) => n.kind === "auction"));
+  assert.equal(view.players.length, 3);
+  assert.ok(m.turns > 1, "the clock moved the game on");
   arcade.close();
 });
 

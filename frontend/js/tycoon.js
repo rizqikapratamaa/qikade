@@ -1,663 +1,760 @@
-// World Tycoon's screens (ADR-0029): the board in play, its dialogs and the final count. The server
-// decides everything; this draws the last snapshot and plays what happened since the one before it.
+// World Tycoon: Grand Tour on the arcade page (ADR-0039). The server sends what is true and a list of what
+// happened; this file plays the list one thing at a time on a table of its own (`v`), then takes over the
+// truth. tycoon-view.js draws `v`, tycoon-fx.js has the effects. No rules here: the server rolls the dice
+// and says what may be done and what it costs.
 
 import { el } from "./api.js";
-import { coins, confetti, dust, fireworks, lamp, blown, ring, sparks, zap } from "./fx.js";
-import { music, sfx } from "./game-audio.js";
+import { confetti, fireworks } from "./fx.js";
+import { sfx } from "./game-audio.js";
 import * as settings from "./settings.js";
-import { sheet } from "./ui.js";
-import { CARDS, PLAYER_COLORS, SPACES, colorOf, forSale, levelName, money, reason, tycoonLine } from "./tycoon-board.js";
-import { board3d, deed, die, icon, landmark, pawn, plot } from "./tycoon-view.js";
+import { badge, caseArt, cardArt, cityArt } from "./tycoon-art.js";
+import { BOARD, CARDS, EVENTS, FLY, LANDMARKS, LEVELS, PLAYER_COLORS, POWERS, REGIONS, SPACES, money, printedRent } from "./tycoon-board.js";
+import { createFx } from "./tycoon-fx.js";
+import { auctionPanel, bonusCards, cityCard, cityPicture, createView, key, pic, suitcase, toastCard } from "./tycoon-view.js";
 
 const $ = (id) => document.getElementById(id);
-const JAIL_FEE = 50;
+const STOPS = { station: "Passing pays 200K", airport: "Fly on for 40K", festival: "Double one rent", customs: "Pay 10% of your cash" };
+const low = (t) => (/^Grand/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1));
 
 /**
  * @param {object} o
  * @param {(type: string, value?: unknown) => Promise<boolean>} o.act  send one move
  * @param {(id: string) => Node | false} o.bubble  what a player just said, if anything
+ * @param {() => void} o.done  the last thing of a game has been shown
  */
-export function createTycoon({ act, bubble }) {
+export function createTycoon({ act, bubble, done }) {
   const root = $("ty-table");
   let state = null;
-  let board = null;
-  let lastSeq = -1;
+  let v = null; // what the table shows
+  let lastSeq = -1; // -1: nothing seen yet
   let chain = Promise.resolve();
   let pending = 0;
   let generation = 0;
+  let line = ""; // what is going on, in words
+  let panel = null; // the city card that is open
+  let trade = null; // the trade being put together
+  let sent = ""; // the decision just sent, so that it is not pressed twice
+  let deadline = 0;
   let shownTurn = null;
-  let flat = false;
-  let spin = 45;
-  let turns = 0;
-  let layout = "";
-  let open = null; // { dialog, draw } of the one open game dialog
-  const at = new Map(); // seat id -> the space its pawn is shown on
-  const dice = [die(), die()];
-  const plates = new Map();
+  let dropped = ""; // the pins already dropped
+  let ended = true; // the end has been celebrated, or there is nothing to celebrate yet
 
-  const me = () => state.players.find((p) => p.id === state.you);
-  const player = (id) => state.players.find((p) => p.id === id);
-  const name = (id) => player(id)?.name ?? "Someone";
-  const deedAt = (space) => state.deeds.find((d) => d.at === space);
-  const mine = () => state.turn === state.you && state.phase === "playing";
+  const still = () => settings.reducedMotion() || document.hidden;
+  const view = createView(root, { press, player: (id) => id !== state.you && openTrade(id), trade: () => openTrade(), zoom: toggleZoom });
+  const fx = createFx({ view, root, still });
 
-  // ---------- the stage ----------
+  const seat = (id) => v.seats.find((s) => s.id === id);
+  const who = (id) => (id === state.you ? "You" : (seat(id)?.name ?? state.players.find((p) => p.id === id)?.name ?? "Someone"));
+  const me = () => seat(state.you);
+  const myAsk = () => (!pending && state.ask?.player === state.you ? state.ask : null);
+  const place = (at) => SPACES[at].name;
 
-  function build() {
-    if (board) return;
-    board = board3d((space) => showSpace(space));
-    $("ty-view").append(board.camera);
-    $("ty-dice").append(dice[0].node, dice[1].node);
-    dice[0].show(3);
-    dice[1].show(4);
-    new ResizeObserver(fit).observe(root);
+  // ---------- the table's own idea of things ----------
+
+  function fromState() {
+    const colors = new Map(state.players.map((p) => [p.id, p.color]));
+    const seats = state.players.map((p) => ({ ...p, cards: [...p.cards], said: bubble(p.id)?.textContent ?? "" }));
+    const model = {
+      you: state.you,
+      round: state.round,
+      turn: state.phase === "playing" ? state.turn : null,
+      dice: state.dice,
+      now: state.now,
+      next: state.next,
+      flag: state.flag,
+      marks: [...state.marks],
+      deeds: new Map(state.deeds.map((d) => [d.at, { ...d, shares: [...d.shares] }])),
+      prices: state.prices,
+      seats,
+      ranking: [...seats].sort((a, b) => b.worth - a.worth).map((p) => p.id),
+      pins: [],
+      get tokens() {
+        return this.seats.map((p) => ({ id: p.id, color: p.color, at: p.at }));
+      },
+      color: (id) => colors.get(id) ?? Math.max(0, state.order.indexOf(id)),
+      name: (id) => who(id),
+      worthToMe: (at) => model.deeds.get(at)?.values[colors.get(state.you)] ?? SPACES[at].price,
+    };
+    return model;
   }
 
-  /** Scale the board to the room it has, and pick the layout. */
-  function fit() {
-    if (!board || root.hidden) return;
-    const next = root.clientWidth < 760 ? "narrow" : "wide";
-    if (next !== layout) {
-      layout = next;
-      root.dataset.layout = layout;
-    }
-    const box = $("ty-view").getBoundingClientRect();
-    if (!box.width || !box.height) return;
-    let tilt = 54;
-    let turn = spin;
-    let need = [1180, 760];
-    if (flat) [tilt, turn, need] = [0, spin - 45, [850, 850]];
-    else if (layout === "narrow") [tilt, turn, need] = [28, spin - 45, [840, 780]];
-    board.view(tilt, turn, Math.min(box.width / need[0], box.height / need[1], 1.05));
+  /** Change the table as one note says, without any motion. */
+  const APPLY = {
+    round: (n) => Object.assign(v, { round: n.round, now: n.now, next: n.next }),
+    turn: (n) => (v.turn = n.player),
+    roll: (n) => (v.dice = n.dice),
+    move: (n) => set(n.player, { at: n.to }),
+    fly: (n) => (set(n.player, { at: n.to }), pay(n.player, FLY)),
+    bank: (n) => pay(n.player, -n.amount),
+    fuel: (n) => pay(n.player, n.amount),
+    customs: (n) => pay(n.player, n.amount),
+    toll: (n) => (pay(n.player, n.amount), pay(n.to, -n.amount)),
+    rent: (n) => (pay(n.player, n.amount), pay(n.to, -n.amount)),
+    buy: (n) => own(n),
+    won: (n) => own(n),
+    upgrade: (n) => {
+      pay(n.player, n.amount);
+      const d = v.deeds.get(n.space);
+      if (d) d.level = n.level;
+      if (n.level === 3) v.marks[SPACES[n.space].region] = n.player;
+    },
+    sell: (n) => {
+      pay(n.player, -n.amount);
+      const d = v.deeds.get(n.space);
+      if (d?.level) d.level--;
+      else v.deeds.delete(n.space);
+    },
+    invest: (n) => {
+      pay(n.player, n.amount);
+      pay(n.to, -n.amount);
+      v.deeds.get(n.space)?.shares.push(n.player);
+    },
+    festival: (n) => (v.flag = n.space),
+    bust: (n) => set(n.player, { at: 0, cash: n.amount, cards: [] }),
+    trade: (n) => {
+      pay(n.player, n.cash);
+      pay(n.to, -n.cash);
+      for (const [list, owner] of [[n.give, n.to], [n.get, n.player]]) for (const at of list) if (v.deeds.has(at)) v.deeds.get(at).owner = owner;
+    },
+  };
+  const set = (id, what) => seat(id) && Object.assign(seat(id), what);
+  const pay = (id, amount) => seat(id) && (seat(id).cash -= amount);
+  function own(n) {
+    pay(n.player, n.amount);
+    const fresh = state.deeds.find((d) => d.at === n.space);
+    v.deeds.set(n.space, { ...(fresh ?? { values: [], rent: printedRent(n.space, 0) }), at: n.space, owner: n.player, level: 0, shares: [] });
   }
-
-  $("ty-rotate").addEventListener("click", () => {
-    spin += 90;
-    flat = false;
-    $("ty-flat").textContent = "Top view";
-    fit();
-  });
-  $("ty-flat").addEventListener("click", () => {
-    flat = !flat;
-    $("ty-flat").textContent = flat ? "3D view" : "Top view";
-    fit();
-  });
-
-  // ---------- what happened ----------
-
-  const still = () => settings.reducedMotion() || document.hidden || pending > 5;
-  const wait = (ms) => (still() ? Promise.resolve() : new Promise((r) => setTimeout(r, ms)));
-  const plateOf = (id) => plates.get(id);
-
-  async function walk(id, from, to, back, live) {
-    let here = from;
-    while (here !== to && live()) {
-      here = (here + (back ? 39 : 1)) % 40;
-      if (still()) here = to;
-      at.set(id, here);
-      board.move(id, here, here !== to);
-      if (here !== to) await wait(170);
-      sfx.step();
-    }
-    at.set(id, to);
-    board.move(id, to);
-    await wait(180);
-  }
-
-  async function play(note, live) {
-    say(tycoonLine(note, name, state.you));
-    const token = () => board.token(note.player);
-    switch (note.kind) {
-      case "roll": {
-        turns++;
-        dice[0].show(note.dice[0], turns, 1);
-        dice[1].show(note.dice[1], turns, -1);
-        sfx.dice();
-        await wait(900);
-        await walk(note.player, note.from, note.to, false, live);
-        if (note.from !== note.to) sparks(token(), 14, [PLAYER_COLORS[player(note.player)?.color ?? 0], "#fff1cc"]);
-        break;
-      }
-      case "move": {
-        if (note.back) await walk(note.player, note.from, note.to, true, live);
-        else {
-          at.set(note.player, note.to);
-          board.move(note.player, note.to);
-          sfx.deal();
-          await wait(350);
-          lamp(token());
-        }
-        break;
-      }
-      case "salary":
-        sfx.coins();
-        coins(board.tile(0), plateOf(note.player));
-        await wait(400);
-        break;
-      case "buy":
-        sfx.buy();
-        lamp(board.tile(note.space));
-        coins(plateOf(note.player), board.tile(note.space), 8);
-        await wait(450);
-        break;
-      case "won":
-        if (note.player) {
-          sfx.sold();
-          lamp(board.tile(note.space));
-          coins(plateOf(note.player), board.tile(note.space), 8);
-          await wait(450);
-        }
-        break;
-      case "rent":
-        sfx.coins();
-        coins(plateOf(note.player), plateOf(note.to), Math.min(30, 8 + Math.round(note.amount / 40)));
-        await wait(700);
-        break;
-      case "tax":
-        sfx.coins();
-        coins(plateOf(note.player), board.tile(note.space));
-        await wait(500);
-        break;
-      case "card":
-        showCard(note.card);
-        sfx.card();
-        await wait(1500);
-        break;
-      case "jail":
-        at.set(note.player, 10);
-        board.move(note.player, 10);
-        sfx.jail();
-        await wait(350);
-        ring(board.tile(10), "#ff8d98");
-        break;
-      case "free":
-        sfx.lamp(5);
-        sparks(token(), 20);
-        break;
-      case "build":
-        sfx.build();
-        dust(board.tile(note.space));
-        await wait(350);
-        break;
-      case "sell":
-      case "mortgage":
-      case "redeem":
-        sfx.coins();
-        break;
-      case "auction":
-        sfx.turn();
-        ring(board.tile(note.space), "#ffd27a");
-        break;
-      case "bid":
-        sfx.bid();
-        sparks(plateOf(note.player), 8);
-        break;
-      case "offer":
-        if (note.to === state.you) sfx.turn();
-        break;
-      case "trade":
-        sfx.sold();
-        zap(plateOf(note.player), "#ffd27a");
-        zap(plateOf(note.to), "#ffd27a");
-        break;
-      case "declined":
-      case "owes":
-        sfx.sad();
-        break;
-      case "bankrupt":
-        sfx.blown();
-        blown(plateOf(note.player));
-        await wait(700);
-        break;
-    }
-  }
-
-  function showCard(id) {
-    const [deck, title, text] = CARDS[id];
-    const node = el("div", { class: `ty-event ${deck}` }, el("span", {}, icon(deck, 20), deck === "chance" ? "Chance" : "City Fund"), el("b", {}, title), el("p", {}, text));
-    $("ty-event").replaceChildren(node);
-    setTimeout(() => node.remove(), 3200);
-  }
-
-  function queue(notes) {
-    const mineNow = generation;
-    const live = () => mineNow === generation;
-    for (const note of notes) {
-      pending++;
-      chain = chain
-        .then(() => (live() ? play(note, live) : undefined))
-        .catch(() => {})
-        .then(() => {
-          if (!live()) return;
-          pending--;
-          if (!pending) draw();
-        });
-    }
-  }
-
-  // ---------- drawing ----------
-
-  const say = (detail) => {
-    if ($("ty-detail").textContent !== detail) $("ty-detail").textContent = detail;
+  /** A note of a table that is gone (left, or overtaken by a newer snapshot) changes nothing. */
+  const apply = (note) => {
+    if (!v || note.gen !== generation) return;
+    APPLY[note.kind]?.(note);
+    view.draw(v);
   };
 
-  function headline() {
-    const { stage, offer, auction, turn, you } = state;
-    if (pending) return turn === you ? "Your move" : `${name(turn)} is moving`;
-    if (offer) return offer.to === you ? `${name(offer.from)} offers a trade` : `Waiting for ${name(offer.to)}`;
-    if (auction) return `${SPACES[auction.space].name} goes to auction`;
-    if (me().bankrupt) return "You are out";
-    if (turn !== you) return `${name(turn)}’s turn`;
-    if (stage === "buy") return `${SPACES[me().at].name} is for sale`;
-    if (stage === "debt") return `You owe ${money(state.debt.amount)}`;
-    if (stage === "end") return "Done here?";
-    return me().jail ? "You are in jail" : "Your turn";
+  // ---------- what happened, one thing at a time ----------
+
+  async function toast(card, ms) {
+    const node = toastCard(card);
+    const mid = view.middle();
+    Object.assign(node.style, { left: `${mid.x}px`, top: `${mid.y}px` });
+    view.nodes.stage.append(node);
+    fx.turnOver();
+    await fx.wait(ms);
+    node.remove();
   }
 
-  const key = (label, cls, onclick, attrs = {}) => el("button", { type: "button", class: `key small ${cls}`, onclick, ...attrs }, label);
+  const say = (words) => ((line = words), drawDock());
+  const above = (id, dy = -40) => view.spot(seat(id)?.at ?? 0, dy);
 
-  function actions() {
-    if (pending || state.phase !== "playing") return [];
-    const { stage, offer, auction, you } = state;
-    const self = me();
-    const owns = state.deeds.some((d) => d.owner === you);
-    const cities = owns && key("My cities", "soft", showCities);
-    const trade = !self.bankrupt && state.deeds.length > 0 && key("Trade", "soft", () => showTrade());
-    if (offer) return [offer.from === you && key("Take the offer back", "soft", () => act("answer", false))];
-    if (auction || !mine()) return [cities];
-    if (stage === "roll") {
-      return [
-        key("Roll dice", "go big", () => act("roll"), { id: "ty-roll" }),
-        self.jail > 0 && key(`Pay ${money(JAIL_FEE)}`, "bank", () => act("jailfee"), { disabled: self.cash < JAIL_FEE }),
-        cities,
-        trade,
-      ];
+  const PLAY = {
+    async round(n) {
+      apply(n);
+      say(`Round ${n.round} begins`);
+      if (n.now) await fx.sweep(n.now.kind, n.now.region >= 0 ? `${REGIONS[n.now.region].name}: ${low(EVENTS[n.now.kind].short)}` : EVENTS[n.now.kind].short);
+      fx.flip();
+    },
+    async turn(n) {
+      apply(n);
+      say(n.player === state.you ? "" : `${who(n.player)} is up`);
+      if (view.zoom !== null && seat(n.player)) view.aim(seat(n.player).at);
+      fx.pop("turn");
+    },
+    async roll(n) {
+      apply(n);
+      say(`${who(n.player)} rolled ${n.dice[0]} and ${n.dice[1]}`);
+      sfx.dice();
+      await fx.dice(...n.dice);
+    },
+    async move(n) {
+      const p = seat(n.player);
+      if (!p) return;
+      const plane = n.kind === "fly" || n.steps > 6;
+      say(`${who(n.player)} ${plane ? "flew" : "took the train"} to ${place(n.to)}`);
+      v.pins = [];
+      if (view.zoom !== null) view.aim(n.to);
+      view.draw(v);
+      if (plane) sfx.toss();
+      else sfx.hop(Math.min(6, n.steps));
+      await fx.travel(n.player, p.color, n.from, n.to, n.kind === "fly" ? 0 : n.steps);
+      apply(n);
+      await fx.land(n.player);
+    },
+    fly: (n) => PLAY.move(n),
+    async buy(n) {
+      const p = seat(n.player);
+      if (!p) return apply(n);
+      say(`${who(n.player)} ${n.kind === "won" ? "won" : "bought"} ${place(n.space)} for ${money(n.amount)}`);
+      sfx.buy();
+      const stamp = fx.stamp(p.color, n.space);
+      await fx.wait(300);
+      apply(n);
+      fx.coins(view.row(n.player), view.spot(n.space, -20), 5);
+      await stamp;
+    },
+    async won(n) {
+      sfx.sold();
+      await fx.hammer();
+      await PLAY.buy(n);
+    },
+    async auction(n) {
+      say(`${place(n.space)} goes to auction`);
+      await fx.wait(300);
+    },
+    async bid(n) {
+      say(`${who(n.player)} bid ${money(n.amount)}`);
+      sfx.bid();
+      fx.pop("bidbox");
+    },
+    async nobid(n) {
+      say(`Nobody bid for ${place(n.space)}`);
+      await fx.wait(600);
+    },
+    async upgrade(n) {
+      const region = SPACES[n.space].region;
+      say(`${who(n.player)} built ${n.level === 3 ? `the ${LANDMARKS[region]}` : `a ${LEVELS[n.level].toLowerCase()}`} in ${place(n.space)}`);
+      if (view.zoom !== null) view.aim(n.space);
+      apply(n);
+      sfx.build();
+      await fx.rise(n.space, n.level);
+      if (n.level === 3) await toast({ art: cityArt(v.color(n.player), 3, region), title: LANDMARKS[region], words: POWERS[region], color: "#ffc933", who: `${who(n.player)} built it` }, 1400);
+    },
+    async rent(n) {
+      const from = above(n.player, -30);
+      say(`${who(n.player)} paid ${who(n.to)} ${money(n.amount)} ${n.kind === "rent" ? "rent in" : "to pass"} ${place(n.space)}`);
+      fx.say(`−${money(n.amount)}`, from.x, from.y - 30, PLAYER_COLORS[v.color(n.player)]);
+      sfx.coins();
+      const count = n.kind === "toll" ? 3 : Math.min(10, 4 + Math.round(n.amount / 60));
+      await Promise.all([fx.coins(from, view.row(n.to), count), ...(n.shares ?? []).map((id, i) => fx.coins(from, view.row(id), 1, count + i))]);
+      apply(n);
+      fx.pop(`worth${n.to}`);
+    },
+    toll: (n) => PLAY.rent(n),
+    async bank(n) {
+      const why = { station: "Grand Station", reserve: "the Great Reserve", carnival: "the Carnival Wheel", grant: "a travel grant" }[n.why];
+      const from = n.why === "station" ? view.spot(0, -40) : above(n.player);
+      say(`${who(n.player)} got ${money(n.amount)} from ${why}`);
+      fx.say(`+${money(n.amount)}`, from.x, from.y - 20, "#0f8550");
+      sfx.coins();
+      await fx.coins(from, view.row(n.player), 5);
+      apply(n);
+    },
+    async fuel(n) {
+      const from = above(n.player);
+      say(`${who(n.player)} paid ${money(n.amount)} for fuel`);
+      fx.say(`−${money(n.amount)} fuel`, from.x, from.y - 20, "#d65a00");
+      apply(n);
+      await fx.wait(500);
+    },
+    async customs(n) {
+      say(`${who(n.player)} paid ${money(n.amount)} at Customs`);
+      const from = above(n.player);
+      fx.say(`−${money(n.amount)}`, from.x, from.y - 20, "#2458d6");
+      apply(n);
+      await fx.wait(600);
+    },
+    async card(n) {
+      const [title, words, color] = CARDS[n.card];
+      say(`${who(n.player)} got ${title}`);
+      sfx.card();
+      await toast({ art: cardArt(n.card), title, words, color, who: `Bonus card for ${who(n.player) === "You" ? "you" : who(n.player)}` }, n.player === state.you ? 1400 : 900);
+    },
+    async played(n) {
+      say(`${who(n.player)} played ${CARDS[n.card][0]}`);
+      await fx.wait(500);
+    },
+    async festival(n) {
+      apply(n);
+      say(`The festival moved to ${place(n.space)}`);
+      fx.ring(n.space, "#8a35c9");
+      const at = view.spot(n.space, -50);
+      fx.sparks(at.x, at.y, 14, 90);
+      await fx.wait(700);
+    },
+    async sell(n) {
+      say(`${who(n.player)} sold in ${place(n.space)} for ${money(n.amount)}`);
+      apply(n);
+      await fx.wait(500);
+    },
+    async invest(n) {
+      say(`${who(n.player)} took a share of ${place(n.space)}`);
+      await fx.coins(view.row(n.player), view.row(n.to), 4);
+      apply(n);
+    },
+    async bust(n) {
+      say(`${who(n.player)} could not pay`);
+      sfx.sad();
+      await fx.coins(view.spot(0, -60), view.row(n.player), 9);
+      apply(n);
+      await toast({ art: caseArt(v.color(n.player)), title: "Fresh start", words: `${who(n.player)} could not pay. 300K from the bank, back at Grand Station, 200K off the final score.`, color: "#14224a", who: "Nobody is out" }, 1500);
+    },
+    async offer(n) {
+      if (n.to === state.you) sfx.turn();
+      say(`${who(n.player)} made ${who(n.to) === "You" ? "you" : who(n.to)} an offer`);
+    },
+    async declined(n) {
+      say(`${who(n.player)} said no to ${who(n.to) === "You" ? "you" : who(n.to)}`);
+    },
+    async trade(n) {
+      say(`${who(n.player)} and ${who(n.to) === "You" ? "you" : who(n.to)} traded`);
+      const [a, b] = [n.give[0] ?? n.get[0], n.get[0] ?? n.give[0]];
+      if (n.give.length && n.get.length) await fx.swap(view.spot(a, -30), view.spot(b, -30), [cityArt(v.color(n.player), 0, SPACES[a].region), cityArt(v.color(n.to), 0, SPACES[b].region)]);
+      apply(n);
+      [...n.give, ...n.get].forEach((at, i) => fx.ring(at, "#ffc933", i * 200));
+      sfx.coins();
+      await fx.wait(600);
+    },
+  };
+  async function play(note, gen) {
+    if (gen !== generation) return;
+    const step = { ...note, gen };
+    if (still() || pending > 14 || !view.L) return apply(step);
+    try {
+      await PLAY[step.kind]?.(step);
+    } catch (err) {
+      // A failed effect never leaves the table wrong: settle() draws the truth. An effect cut off
+      // because the table is gone has nothing to say.
+      if (gen === generation) console.error(err);
     }
-    if (stage === "buy") {
-      const { price } = SPACES[self.at];
-      return [
-        key(self.cash < price ? "Not enough money" : `Buy for ${money(price)}`, "go", () => act("buy"), { disabled: self.cash < price }),
-        key("Auction", "paper", () => act("pass")),
-        cities,
-      ];
-    }
-    if (stage === "debt") {
-      return [
-        cities && key("Raise money", "bank", showCities),
-        trade,
-        key("Go bankrupt", "paper", confirmBankrupt),
-      ];
-    }
-    return [key("End turn", "go big", () => act("end"), { id: "ty-end" }), cities, trade];
   }
 
-  function offerPanel() {
-    const { offer } = state;
-    const list = (spots, cash) => [...spots.map((s) => SPACES[s].name), ...(cash > 0 ? [money(cash)] : [])].join(", ") || "nothing";
+  /** Nothing is moving: show the snapshot as it is. */
+  function settle() {
+    v = fromState();
+    fx.fresh();
+    fx.clear();
+    if (!view.L) view.fit();
+    const ask = state.ask?.player === state.you ? state.ask : null;
+    const mine = me();
+    if (ask?.kind === "die") v.pins = ask.options.map((n) => ({ at: (mine.at + n) % BOARD, n, tone: describe((mine.at + n) % BOARD).tone, act: () => send("die", n) }));
+    else if (ask?.kind === "fly") v.pins = flights().map((at) => ({ at, n: "", tone: "buy", act: () => send("fly", at) }));
+    if (trade && !state.players.some((p) => p.id === trade.to)) trade = null;
+    if (trade) {
+      trade.give = trade.give.filter((at) => v.deeds.get(at)?.owner === state.you);
+      trade.get = trade.get.filter((at) => v.deeds.get(at)?.owner === trade.to);
+    }
+    view.draw(v);
+    drawDock();
+    drawPanels();
+    const key = JSON.stringify(v.pins.map((p) => [p.at, p.n]));
+    if (v.pins.length && key !== dropped) fx.drop();
+    dropped = key;
+    const turn = state.turn === state.you && state.phase === "playing" ? `${state.round}:${state.ask?.kind === "roll"}` : null;
+    if (turn && state.ask?.kind === "roll" && shownTurn !== turn) {
+      sfx.turn();
+      if (view.zoom !== null) view.aim(mine.at);
+    }
+    shownTurn = turn;
+    if (state.phase !== "gameOver") ended = false;
+    else if (!ended) {
+      ended = true;
+      done();
+    }
+  }
+
+  // ---------- what may be done ----------
+
+  async function send(type, value) {
+    const key = JSON.stringify([state.ask, type === "share" || type === "answer" || type === "bid" || type === "offer" ? value : null]);
+    if (sent === key) return;
+    sent = key;
+    drawDock();
+    await act(type, value);
+    sent = "";
+    drawDock(); // the answer may have been drawn while this one was still on its way
+  }
+
+  /** What the space `to` would mean for me. */
+  function describe(to) {
+    const space = SPACES[to];
+    if (space.kind !== "city") return { name: space.name, note: STOPS[space.kind], tone: "free" };
+    const d = v.deeds.get(to);
+    if (!d) return { name: space.name, note: `For sale, ${money(v.prices[to] ?? space.price)}`, tone: "buy" };
+    if (d.owner === state.you) return { name: space.name, note: "Your own city", tone: "mine" };
+    return { name: space.name, note: `Pay ${who(d.owner)} ${money(d.rent)}`, tone: "pay" };
+  }
+
+  /** The three best places to fly to: cities for sale that are worth it, then my own. */
+  function flights() {
+    const mine = me();
+    const open = SPACES.filter((s) => s.kind === "city" && s.at !== mine.at && !v.deeds.has(s.at) && (v.prices[s.at] ?? s.price) <= mine.cash - FLY);
+    const own = SPACES.filter((s) => s.kind === "city" && s.at !== mine.at && v.deeds.get(s.at)?.owner === state.you);
+    return [...open.sort((a, b) => b.price - a.price), ...own].slice(0, 3).map((s) => s.at);
+  }
+
+  function press(at) {
+    if (!v) return;
+    const ask = myAsk();
+    const space = SPACES[at];
+    if (ask?.kind === "die") {
+      const n = ask.options.find((n) => (me().at + n) % BOARD === at);
+      if (n !== undefined) return void send("die", n);
+    }
+    if (ask?.kind === "fly" && at !== me().at) return void send("fly", at);
+    if (ask?.kind === "festival" && v.deeds.get(at)?.owner === state.you) return void send("festival", at);
+    if (space.kind !== "city") return;
+    panel = at;
+    trade = null;
+    drawPanels();
+  }
+
+  function openTrade(to) {
+    if (state.phase !== "playing" || pending) return;
+    const others = state.players.filter((p) => p.id !== state.you);
+    if (!others.length) return;
+    const owner = to ?? others.find((p) => state.deeds.some((d) => d.owner === p.id))?.id ?? others[0].id;
+    trade = { to: owner, give: [], get: [], cash: 0 };
+    panel = null;
+    drawPanels();
+  }
+
+  function toggleZoom() {
+    view.aim(view.zoom === null ? (me()?.at ?? 0) : null);
+    view.draw(v);
+  }
+
+  // ---------- the dock: it always answers one question, what can I do now? ----------
+
+  const head = (title, words, end) => [
+    el("div", { class: "gt-say" }, suitcase(v.color(myAsk() ? state.you : (state.turn ?? state.you)), 40), el("div", {}, el("h1", {}, title), el("p", { role: "status" }, words)), el("span", { class: "gt-clock" }), end),
+  ];
+
+  const option = ({ big, tone, name, note, side, art, onclick, label }) =>
+    el("button", { type: "button", class: `gt-option ${tone ?? ""}`, onclick, "aria-label": label }, big !== undefined ? el("b", { class: "gt-big" }, String(big)) : art, el("span", {}, el("b", {}, name), note ? el("i", {}, note) : null), side ? el("span", { class: "gt-side" }, side) : null);
+
+  function question(ask) {
+    const mine = me();
+    const cash = money(mine.cash);
+    const rows = (nodes) => el("div", { class: "gt-options" }, nodes);
+    const row = (...keys) => el("div", { class: "gt-row" }, keys);
+    switch (ask.kind) {
+      case "bonus":
+        return [head("You are last, so you pick first", "Press one of the two cards on the board.")];
+      case "first":
+        return [
+          head("Fly first class?", "Choose any number, or roll as usual.", key("Roll instead", () => send("first", 0), "gt-navy")),
+          el("div", { class: "gt-numbers" }, Array.from({ length: 12 }, (_, i) => {
+            const e = describe((mine.at + i + 1) % BOARD);
+            return key(String(i + 1), () => send("first", i + 1), "gt-number", { "aria-label": `${i + 1} to ${e.name}. ${e.note}`, title: `${e.name}. ${e.note}` });
+          })),
+        ];
+      case "roll":
+        return [head("Your turn", `You are in ${place(mine.at)} with ${cash}.`), row(key("Roll the dice", () => send("roll"), "gt-red"))];
+      case "reroll":
+        return [head("Aurora Dome", "Keep these dice, or roll both again."), row(key("Keep", () => send("reroll", false), "gt-red"), key("Roll again", () => send("reroll", true)))];
+      case "die": {
+        const [a, b] = state.dice;
+        return [
+          head("Choose where to go", "Take one die, or add both."),
+          rows(ask.options.map((n) => {
+            const e = describe((mine.at + n) % BOARD);
+            return option({ big: n, tone: e.tone, name: e.name, note: e.note, side: [n > 6 ? "By plane" : "By train", n === a + b ? el("br") : null, n === a + b ? "both dice" : null], onclick: () => send("die", n) });
+          })),
+        ];
+      }
+      case "buy":
+        return [
+          head(`${place(ask.space)} is for sale`, `You have ${cash}. Pass, and it goes to auction.`),
+          row(key(`Buy for ${money(ask.cost)}`, () => send("buy", true), "gt-red", { disabled: mine.cash < ask.cost }), key("Send to auction", () => send("buy", false))),
+        ];
+      case "free":
+        return [head("Use your free stay?", `Rent in ${place(ask.space)} is ${money(ask.rent)}.`), row(key("Use the card", () => send("free", true), "gt-red"), key(`Pay ${money(ask.rent)}`, () => send("free", false)))];
+      case "sell":
+        return [
+          head(`You need ${money(ask.owed)} more`, "Sell to the bank for half of what it cost."),
+          rows([...v.deeds.values()].filter((d) => d.owner === state.you).map((d) => option({ art: cityPicture(v.color(state.you), d.level, SPACES[d.at].region, 36), name: place(d.at), note: d.level ? `The ${LEVELS[d.level].toLowerCase()}` : "The city", side: `get ${money(d.sell)}`, onclick: () => send("sell", d.at) }))),
+        ];
+      case "fly":
+        return [
+          head("Fly anywhere for 40K", "Press a city on the map, or stay here.", key("Stay", () => send("fly", -1), "gt-navy")),
+          rows(flights().map((at) => {
+            const e = describe(at);
+            return option({ art: pic(badge(v.color(state.you)), { width: 30, height: 30 }), tone: e.tone, name: e.name, note: e.note, onclick: () => send("fly", at) });
+          })),
+        ];
+      case "festival":
+        return [
+          head("The festival is yours", "One of your cities earns double rent until the flag moves."),
+          rows([...v.deeds.values()].filter((d) => d.owner === state.you).sort((a, b) => b.rent - a.rent).map((d) => option({ art: cityPicture(v.color(state.you), d.level, SPACES[d.at].region, 36), name: place(d.at), note: `Rent ${money(v.flag === d.at ? d.rent : Math.min(500, d.rent * 2))}`, onclick: () => send("festival", d.at) }))),
+        ];
+      case "upgrade": {
+        const open = [...v.deeds.values()].filter((d) => d.owner === state.you && d.canUp && d.up <= mine.cash).sort((a, b) => b.level - a.level);
+        return [
+          head("Build something?", `One upgrade a turn. You have ${cash}.`, key("End turn", () => send("upgrade", -1), "gt-navy")),
+          rows(open.map((d) => option({ art: cityPicture(v.color(state.you), d.level + 1, SPACES[d.at].region, 36), name: `${d.level === 2 ? LANDMARKS[SPACES[d.at].region] : LEVELS[d.level + 1]} in ${place(d.at)}`, note: `rent ${money(d.rent)} → ${money(printedRent(d.at, d.level + 1))}`, side: money(d.up), onclick: () => send("upgrade", d.at) }))),
+        ];
+      }
+      default:
+        return [head("Waiting for the others", "They may buy a share of your new city.")];
+    }
+  }
+
+  const WAITING = { bonus: "picks a bonus card", first: "thinks about first class", roll: "is about to roll", reroll: "looks at the dice", die: "is choosing a die", buy: "may buy", free: "has a free stay", sell: "is raising money", fly: "picks a flight", festival: "moves the festival", upgrade: "may build", shares: "waits for offers of money" };
+
+  function shareOffer() {
+    const s = state.share;
+    if (s?.mine !== "open") return s?.mine === "yes" ? el("p", { class: "gt-asked" }, "You asked for a share") : null;
     return el(
       "div",
-      { class: "ty-offer" },
-      el("h3", {}, `${name(offer.from)} offers a trade`),
-      el("dl", {}, el("dt", {}, "You get"), el("dd", {}, list(offer.give, offer.cash)), el("dt", {}, "You give"), el("dd", {}, list(offer.get, -offer.cash))),
-      el("div", { class: "ty-row" }, key("Accept", "go", () => act("answer", true)), key("No thanks", "paper", () => act("answer", false))),
+      { class: "gt-share-offer" },
+      el("p", {}, el("b", {}, `A share of ${place(s.space)}?`), "Get 10% of its rent all game."),
+      el("div", { class: "gt-row" }, key(`Invest ${money(s.cost)}`, () => send("share", true), "gt-red", { disabled: me().cash < s.cost }), key("No", () => send("share", false))),
     );
   }
 
-  function auctionPanel() {
-    const { auction, you } = state;
-    const self = me();
-    const out = self.bankrupt || auction.passed.includes(you);
-    const top = auction.bidder === you;
-    const steps = [10, 50, 100].map((n) => auction.bid + n);
-    return el(
-      "div",
-      { class: "ty-auction" },
-      el("div", { class: "ty-row" }, el("span", { class: "ty-medal" }, forSaleArt(auction.space)), el("div", {}, el("h3", {}, SPACES[auction.space].name), el("p", {}, `Price on the board ${money(SPACES[auction.space].price)}`))),
-      el("p", { class: "ty-high" }, auction.bidder ? `${top ? "You lead" : `${name(auction.bidder)} leads`} with ${money(auction.bid)}` : "No bids yet"),
-      out
-        ? el("p", {}, "You are out of this auction.")
-        : top
-          ? el("p", {}, "Waiting for the others.")
-          : el(
-              "div",
-              { class: "ty-row" },
-              steps.map((n) => key(`Bid ${money(n)}`, "go", () => act("bid", n), { disabled: n > self.cash })),
-              key("Pass", "paper", () => act("fold")),
-            ),
-      el("p", { class: "ty-count", id: "ty-count" }),
-    );
+  function watching() {
+    if (state.phase !== "playing") return [head("The tour is over", "Fifteen rounds, all counted up.")];
+    const skip = pending ? key("Skip", () => fx.jump(), "gt-flatkey") : null;
+    const ask = state.ask;
+    const name = state.turn === state.you ? "You" : who(state.turn);
+    const title = state.turn === state.you ? "You are on the move" : `${name}’s turn`;
+    const words = pending ? line : ask?.kind === "auction" ? "Everybody can bid." : ask?.player && ask.player !== state.you ? `${who(ask.player)} ${WAITING[ask.kind]}` : line;
+    const out = state.trades.find((t) => t.from === state.you);
+    return [
+      head(title, words || `Watching ${name}`, skip),
+      shareOffer(),
+      !pending && out ? el("div", { class: "gt-waiting" }, el("span", {}, `Your offer to ${who(out.to)} is waiting.`), key("Withdraw", () => send("withdraw"), "gt-flatkey")) : null,
+      !pending && !out && state.share?.mine !== "open" && state.turn !== state.you ? el("p", { class: "gt-hint" }, "While you wait: trade with anyone, press a city to read it, or buy a share when somebody buys.") : null,
+    ];
   }
 
-  const forSaleArt = (space) => (SPACES[space].kind === "city" ? landmark(SPACES[space].name, 48) : icon(SPACES[space].icon, 40));
-
-  function panel() {
-    const box = $("ty-panel");
-    const { offer, auction, stage } = state;
-    let node = null;
-    let id = "";
-    if (!pending && state.phase === "playing") {
-      if (offer?.to === state.you) [id, node] = [`offer:${offer.id}`, offerPanel];
-      else if (auction) [id, node] = [`auction:${auction.space}:${auction.bid}:${auction.passed.length}:${me().cash}`, auctionPanel];
-      else if (mine() && stage === "buy") [id, node] = [`buy:${me().at}`, () => deed(me().at)];
-    }
-    if (box.dataset.id === id) return;
-    box.dataset.id = id;
-    box.replaceChildren(...(node ? [node()] : []));
-  }
-
-  function drawPlates() {
-    const holder = $("ty-plates");
-    for (const [id, node] of plates) {
-      if (!player(id)) {
-        node.remove();
-        plates.delete(id);
-      }
-    }
-    for (const p of state.players) {
-      let node = plates.get(p.id);
-      if (!node) {
-        node = el("article", { class: "ty-plate", "data-player": p.id });
-        plates.set(p.id, node);
-      }
-      node.style.setProperty("--who", PLAYER_COLORS[p.color] ?? PLAYER_COLORS[0]);
-      node.dataset.seat = String(p.color);
-      node.classList.toggle("is-turn", state.turn === p.id);
-      node.classList.toggle("out", p.bankrupt);
-      node.setAttribute("aria-label", `${p.name}, ${money(p.cash)}`);
-      const said = bubble(p.id);
-      node.replaceChildren(
-        ...[
-          el("header", {}, pawn(p.color, p.buddy, 34), el("b", {}, `${p.name}${p.id === state.you ? " (you)" : ""}`)),
-          el(
-            "p",
-            {},
-            el("strong", {}, p.bankrupt ? "Bankrupt" : money(p.cash)),
-            el("span", {}, !p.connected ? "Away" : p.jail ? "In jail" : `worth ${money(p.worth)}`),
-          ),
-          said,
-        ].filter(Boolean),
-      );
-      if (holder.children[p.color] !== node) holder.append(node);
-    }
-  }
-
-  function drawBoard() {
-    const colorOfOwner = (id) => player(id)?.color ?? 0;
-    board.own(state.deeds.map((d) => ({ at: d.at, level: d.level, mortgaged: d.mortgaged, color: colorOfOwner(d.owner) })));
-    board.seats(state.players.filter((p) => !p.bankrupt).map((p) => ({ id: p.id, color: p.color, buddy: p.buddy, at: at.get(p.id) ?? p.at })));
-    if (!pending) {
-      for (const p of state.players) {
-        at.set(p.id, p.at);
-        board.move(p.id, p.at);
-      }
-    }
-  }
-
-  function draw() {
-    if (!state || root.hidden) return;
-    drawPlates();
-    drawBoard();
-    const head = headline();
-    if ($("ty-head").textContent !== head) $("ty-head").textContent = head;
-    if (!pending) {
-      const last = state.notes.at(-1);
-      say(state.auction && !last ? "" : last ? tycoonLine(last, name, state.you) : "Everyone starts with 1,500K.");
-    }
-    // Rebuilt only when it changes, so that a button keeps the focus and a press is never lost.
-    const bar = $("ty-actions");
-    const next = actions().filter(Boolean);
-    const id = next.map((b) => `${b.textContent}:${b.disabled}`).join("|");
-    if (bar.dataset.id !== id) {
-      bar.dataset.id = id;
-      const had = bar.contains(document.activeElement);
-      bar.replaceChildren(...next);
-      if (had) bar.querySelector("button:not(:disabled)")?.focus();
-    }
-    panel();
-    open?.draw();
-    if (!pending && mine() && shownTurn !== state.turn) sfx.turn();
-    if (!pending) shownTurn = state.turn;
+  function drawDock() {
+    if (!v || !view.L) return;
+    const ask = myAsk();
+    const sign = JSON.stringify([pending ? ["busy", line] : ["idle", state.ask, state.phase], state.turn, state.share, state.trades.map((t) => t.id), me()?.cash, sent, ask ? [...v.deeds.values()].filter((d) => d.owner === state.you) : null]);
+    view.paint(view.nodes.dock, sign, () => {
+      const nodes = (ask ? [...question(ask), shareOffer()] : watching()).flat().filter(Boolean);
+      if (sent) for (const n of nodes) for (const b of n.querySelectorAll?.("button") ?? []) b.disabled = true;
+      return nodes;
+    });
     tick();
-    fit();
   }
 
-  let deadline = 0;
-  function tick() {
-    if (!state || state.phase !== "playing") return;
-    const left = deadline ? Math.ceil((deadline - Date.now()) / 1000) : 0;
-    const text = left <= 0 ? "" : state.auction ? `Closes in ${left}s` : left <= 15 ? `Moving on in ${left}s` : "";
-    $("ty-clock").textContent = state.auction ? "" : text;
-    const count = $("ty-count");
-    if (count) count.textContent = text;
-  }
-  setInterval(tick, 500);
+  // ---------- the panels ----------
 
-  // ---------- dialogs ----------
-
-  function dialog(label, render) {
-    open?.dialog.close();
-    const body = el("div", { class: "ty-dialog-body" });
-    const d = sheet({ class: "sheet ty-dialog", "aria-label": label }, el("header", {}, el("h2", {}, label), el("button", { type: "button", class: "btn", onclick: () => d.close() }, "Close")), body);
-    let drawn = "";
-    const here = {
-      dialog: d,
-      draw(force = false) {
-        const next = render();
-        if (!next) return d.close();
-        const [id, nodes] = next;
-        if (!force && id === drawn) return;
-        drawn = id;
-        body.replaceChildren(...[nodes()].flat().filter(Boolean));
-      },
-    };
-    d.addEventListener("close", () => {
-      if (open === here) open = null;
-    });
-    open = here;
-    here.draw();
-    return here;
-  }
-
-  /** The buttons for one piece of your own land. */
-  function manage(space) {
-    const d = deedAt(space);
-    if (!d || d.owner !== state.you) return null;
-    const s = SPACES[space];
-    const free = mine() && !state.auction && !state.offer;
-    const button = (label, cls, type, why) =>
-      el("button", { type: "button", class: `key small ${cls}`, disabled: !free || Boolean(why), title: reason(why), onclick: () => act(type, space) }, label);
-    const redeemCost = Math.ceil(Math.floor(s.price / 2) * 1.1);
+  function tradePanel() {
+    const t = trade;
+    const mine = me();
+    const them = seat(t.to);
+    const sum = (list) => list.reduce((n, at) => n + (v.deeds.get(at)?.values[them.color] ?? 0), 0);
+    const gap = Math.round((sum(t.give) + t.cash - sum(t.get) * 1.1) / 10) * 10;
+    const empty = !t.give.length && !t.get.length;
+    const change = (fn) => () => (fn(), drawPanels());
+    const column = (title, owner, chosen) =>
+      el(
+        "div",
+        {},
+        el("h3", {}, title),
+        el(
+          "div",
+          {},
+          [...v.deeds.values()]
+            .filter((d) => d.owner === owner)
+            .map((d) => el("button", { type: "button", "aria-pressed": String(chosen.includes(d.at)), onclick: change(() => (chosen.includes(d.at) ? chosen.splice(chosen.indexOf(d.at), 1) : chosen.length < 3 && chosen.push(d.at))) }, cityPicture(v.color(owner), d.level, SPACES[d.at].region, 34), el("span", {}, el("b", {}, place(d.at)), `${d.level ? LEVELS[d.level] : "City only"}, ${money(d.spent ?? 0)}`))),
+        ),
+      );
     return el(
-      "div",
-      { class: "ty-row" },
-      s.kind === "city" && button(`Build, ${money(s.house)}`, "bank", "build", state.stage === "debt" ? "no_money" : d.cannot.build),
-      s.kind === "city" && d.level > 0 && button(`Sell, ${money(s.house / 2)}`, "soft", "sell", d.cannot.sell),
-      d.mortgaged
-        ? button(`Lift mortgage, ${money(redeemCost)}`, "paper", "redeem", state.stage === "debt" || me().cash < redeemCost ? "no_money" : "")
-        : button(`Mortgage, +${money(Math.floor(s.price / 2))}`, "paper", "mortgage", d.cannot.mortgage),
+      "section",
+      { class: "gt-pan gt-trading", "aria-label": "Trade" },
+      el("header", {}, el("h2", {}, "Trade"), state.players.filter((p) => p.id !== state.you).map((p) => el("button", { type: "button", "aria-pressed": String(p.id === t.to), onclick: change(() => (trade = { to: p.id, give: t.give, get: [], cash: 0 })) }, suitcase(p.color, 24), p.name))),
+      el("div", { class: "gt-columns" }, column("You give", state.you, t.give), column(`You get from ${them.name}`, t.to, t.get)),
+      el(
+        "div",
+        { class: "gt-money" },
+        key("−", change(() => (t.cash = Math.max(t.cash - 10, -them.cash))), "gt-flatkey", { "aria-label": "10K less" }),
+        el("b", {}, t.cash === 0 ? "No cash" : t.cash > 0 ? `You add ${money(t.cash)}` : `${them.name} adds ${money(-t.cash)}`),
+        key("+", change(() => (t.cash = Math.min(t.cash + 10, mine.cash))), "gt-flatkey", { "aria-label": "10K more" }),
+      ),
+      el("p", { class: `gt-mood ${empty ? "" : gap >= 0 ? "good" : "bad"}`, role: "status" }, empty ? "Pick a city on one side or both" : gap >= 0 ? (them.bot ? `${them.name} would say yes` : `A good deal for ${them.name}`) : them.bot ? `${them.name} wants about ${money(-gap)} more` : `${money(-gap)} short of fair for ${them.name}`),
+      el(
+        "div",
+        { class: "gt-row" },
+        key("Send the offer", async () => {
+          const offer = { to: t.to, give: t.give, get: t.get, cash: t.cash };
+          trade = null;
+          drawPanels();
+          await send("offer", offer);
+        }, "gt-red", { disabled: empty }),
+        key("Close", change(() => (trade = null))),
+      ),
     );
   }
 
-  const worthKey = () => `${state.turn}:${state.stage}:${Boolean(state.offer)}:${me().cash}:${JSON.stringify(state.deeds)}`;
-
-  function showCities() {
-    dialog("My cities", () => {
-      const own = state.deeds.filter((d) => d.owner === state.you).sort((a, b) => a.at - b.at);
-      return [
-        worthKey(),
-        () => [
-          el("p", { class: "ty-cash" }, el("b", {}, money(me().cash)), state.debt && mine() ? ` in hand, ${money(state.debt.amount)} to pay` : " in hand"),
-          !own.length && el("p", {}, "You own nothing yet. Stop on a free city to buy it."),
-          el(
-            "div",
-            { class: "ty-holdings" },
-            own.map((d) => {
-              const s = SPACES[d.at];
-              const band = el("i", { class: "ty-chip" });
-              band.style.background = colorOf(s);
-              return el(
-                "section",
-                { "data-at": d.at },
-                el("header", {}, band, forSaleArt(d.at), el("div", {}, el("h3", {}, s.name), el("p", {}, d.mortgaged ? "Mortgaged" : s.kind === "city" ? levelName(d.level) : "Earns rent"))),
-                s.kind === "city" && d.level > 0 && plot(d.at, d.level),
-                manage(d.at),
-              );
-            }),
-          ),
-        ],
-      ];
-    });
-  }
-
-  function showSpace(space) {
-    const s = SPACES[space];
-    if (!forSale(s)) return void say([s.name, s.note].filter(Boolean).join(". "));
-    dialog(s.name, () => {
-      const d = deedAt(space);
-      return [
-        worthKey(),
-        () => [deed(space), el("p", { class: "ty-owned-by" }, d ? `Owned by ${d.owner === state.you ? "you" : name(d.owner)}${d.mortgaged ? ", mortgaged" : d.level ? `, ${levelName(d.level).toLowerCase()}` : ""}` : "Nobody owns it yet"), manage(space)],
-      ];
-    });
-  }
-
-  function confirmBankrupt() {
-    dialog("Go bankrupt?", () =>
-      state.debt && mine()
-        ? [
-            "confirm",
-            () => [
-              el("p", {}, `You leave the game. What you own goes to ${state.debt.to ? name(state.debt.to) : "the bank"}.`),
-              el("div", { class: "ty-row" }, key("Go bankrupt", "go", () => (open?.dialog.close(), act("giveup"))), key("Keep playing", "soft", () => open?.dialog.close())),
-            ],
-          ]
-        : null,
+  /** An offer made to me stands apart: it waits for no turn. */
+  function offerPanel() {
+    const t = state.trades.find((x) => x.to === state.you);
+    if (!t || pending || state.phase !== "playing") return null;
+    const names = (list) => (list.length ? list.map(place).join(" and ") : "");
+    const give = [names(t.get), t.cash < 0 ? money(-t.cash) : ""].filter(Boolean).join(" and ") || "nothing";
+    const get = [names(t.give), t.cash > 0 ? money(t.cash) : ""].filter(Boolean).join(" and ") || "nothing";
+    return el(
+      "section",
+      { class: "gt-pan gt-offered", "aria-label": "Trade offer" },
+      el("h2", {}, `${who(t.from)} offers a trade`),
+      el("p", {}, "You get ", el("b", {}, get), ". You give ", el("b", {}, give), "."),
+      el("div", { class: "gt-row" }, key("Accept", () => send("answer", { id: t.id, yes: true }), "gt-red"), key("No thanks", () => send("answer", { id: t.id, yes: false }))),
     );
   }
 
-  function showTrade() {
-    const others = () => state.players.filter((p) => p.id !== state.you && !p.bankrupt);
-    let to = others().find((p) => state.deeds.some((d) => d.owner === p.id))?.id ?? others()[0]?.id;
-    const give = new Set();
-    const get = new Set();
-    let cash = 0;
-    const here = dialog("Trade", () => {
-      if (!mine() || state.offer || state.auction || !player(to)) return null;
-      // A city with buildings in its colour group cannot change hands: the server says so too.
-      const built = new Set(state.deeds.filter((d) => d.level > 0).map((d) => SPACES[d.at].group));
-      const tradable = (owner) => state.deeds.filter((d) => d.owner === owner && !(SPACES[d.at].kind === "city" && built.has(SPACES[d.at].group)));
-      for (const [set, owner] of [[give, state.you], [get, to]]) for (const s of set) if (!tradable(owner).some((d) => d.at === s)) set.delete(s);
-      cash = Math.max(-player(to).cash, Math.min(me().cash, cash));
-      const chips = (owner, set) => {
-        const list = tradable(owner);
-        if (!list.length) return el("p", {}, "Nothing to offer.");
-        return list.map((d) => {
-          const s = SPACES[d.at];
-          const band = el("i", { class: "ty-chip" });
-          band.style.background = colorOf(s);
-          return el(
-            "button",
-            { type: "button", class: "ty-pick", "aria-pressed": String(set.has(d.at)), onclick: () => ((set.has(d.at) ? set.delete(d.at) : set.add(d.at)), here.draw(true)) },
-            band,
-            el("span", {}, el("b", {}, s.name), el("small", {}, `${money(s.price)}${d.mortgaged ? ", mortgaged" : ""}`)),
-          );
+  function drawPanels() {
+    if (!v || !view.L) return;
+    const ask = myAsk();
+    const auction = !pending && state.auction;
+    const openCity = panel ?? (ask?.kind === "buy" && view.L.kind !== "phone" ? ask.space : null); // a phone keeps the dock free
+    const over = view.nodes.panel;
+    let sign = "";
+    let make = () => [];
+    if (ask?.kind === "bonus") {
+      sign = `bonus:${ask.cards}`;
+      make = () => bonusCards(ask.cards, (i) => send("bonus", i));
+    } else if (auction) {
+      const a = state.auction;
+      const mine = me();
+      const out = a.passed.includes(state.you) || !a.who.includes(state.you);
+      const lead = a.bidder === state.you;
+      const next = a.bidder ? a.bid + 10 : a.min;
+      sign = JSON.stringify(["auction", a, mine.cash]);
+      make = () =>
+        auctionPanel(v, a, {
+          left: secondsLeft(state.bidMs),
+          span: state.bidMs / 1000,
+          sold: false,
+          bids: [0, 10, 40].map((more) => key(`Bid ${money(next + more)}`, () => send("bid", next + more), "gt-red", { disabled: out || lead || next + more > mine.cash })),
+          fold: key("Pass", () => send("fold"), "", { disabled: out || lead }),
+          note: out ? "You are out of this one." : lead ? "You lead. Wait for the hammer." : `You have ${money(mine.cash)}.`,
         });
-      };
-      const words = (set, extra) => [...[...set].map((s) => SPACES[s].name), ...(extra > 0 ? [money(extra)] : [])].join(" and ") || "nothing";
-      const step = (by) => ((cash = Math.max(-player(to).cash, Math.min(me().cash, cash + by))), here.draw(true));
-      return [
-        `${to}:${cash}:${[...give]}:${[...get]}:${worthKey()}`,
-        () => [
-          el(
-            "div",
-            { class: "ty-row", role: "radiogroup", "aria-label": "Trade with" },
-            others().map((p) => el("button", { type: "button", role: "radio", class: "ty-who", "aria-checked": String(p.id === to), onclick: () => ((to = p.id), get.clear(), here.draw(true)) }, pawn(p.color, p.buddy, 30), p.name)),
-          ),
-          el("div", { class: "ty-sides" }, el("section", {}, el("h3", {}, "You give"), chips(state.you, give)), el("section", {}, el("h3", {}, `${name(to)} gives`), chips(to, get))),
-          el(
-            "div",
-            { class: "ty-row ty-money" },
-            key("−", "soft", () => step(-50), { "aria-label": `${name(to)} adds more money` }),
-            el("b", {}, cash === 0 ? "No money" : cash > 0 ? `You add ${money(cash)}` : `${name(to)} adds ${money(-cash)}`),
-            key("+", "soft", () => step(50), { "aria-label": "You add more money" }),
-          ),
-          el("p", { class: "ty-summary" }, `You give ${words(give, cash)}. You get ${words(get, -cash)}.`),
-          key("Send offer", "go", async () => {
-            const sent = await act("trade", { to, give: [...give], get: [...get], cash });
-            if (sent) here.dialog.close();
-          }, { disabled: !give.size && !get.size }),
-        ],
-      ];
-    });
+    } else if (trade) {
+      sign = JSON.stringify(["trade", trade, [...v.deeds.values()].map((d) => [d.at, d.owner, d.level]), v.seats.map((p) => p.cash)]);
+      make = tradePanel;
+    } else if (openCity !== null) {
+      const d = v.deeds.get(openCity);
+      const mine = d?.owner === state.you;
+      const actions = [];
+      if (ask?.kind === "upgrade" && mine && d.canUp && d.up <= me().cash) actions.push(() => key(`Build for ${money(d.up)}`, () => ((panel = null), send("upgrade", openCity)), "gt-red"));
+      if (d && !mine) actions.push(() => key("Offer a trade", () => openTrade(d.owner), "gt-gold"));
+      if (panel !== null) actions.unshift(() => key("Close", () => ((panel = null), drawPanels()), "gt-navy"));
+      sign = JSON.stringify(["city", openCity, d, v.marks, v.prices[openCity], ask?.kind, panel !== null]);
+      make = () => cityCard(v, openCity, actions.map((a) => a()));
+    }
+    view.paint(over, sign, make);
+    over.classList.toggle("open", !!sign);
+    const offer = offerPanel();
+    view.paint(view.nodes.offer, offer ? String(state.trades.find((x) => x.to === state.you).id) : "", () => offer);
   }
 
-  // ---------- from the page ----------
+  addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || root.hidden || (panel === null && !trade)) return;
+    panel = trade = null;
+    drawPanels();
+  });
+
+  // ---------- time ----------
+
+  const secondsLeft = (most) => Math.max(0, Math.ceil(Math.min(most ?? Infinity, deadline ? deadline - Date.now() : (most ?? 0)) / 1000));
+
+  function tick() {
+    if (!state || root.hidden || !view.L) return;
+    const clock = view.nodes.dock.querySelector(".gt-clock");
+    if (clock) {
+      const left = secondsLeft();
+      const asked = !pending && (state.ask?.player === state.you || (state.share?.mine === "open" && state.ask?.kind === "shares"));
+      clock.textContent = asked && left > 0 && left <= 15 ? `${left}s` : "";
+    }
+    const count = view.nodes.panel.querySelector(".gt-count > b");
+    if (count && state.auction) {
+      const left = secondsLeft(state.bidMs);
+      if (count.textContent !== String(left)) {
+        count.textContent = String(left);
+        count.classList.toggle("hot", left <= 3);
+        if (left <= 3 && left > 0) fx.pop("clock");
+      }
+      view.nodes.panel.querySelector(".gt-fuse i").style.transform = `scaleX(${Math.min(1, left / (state.bidMs / 1000))})`;
+    }
+  }
+  setInterval(tick, 250);
+
+  new ResizeObserver(() => {
+    if (state && v && view.fit()) {
+      view.draw(v);
+      drawDock();
+      drawPanels();
+    }
+  }).observe(root);
 
   return {
-    /** A new snapshot of a game that is running. */
     show(next) {
-      const first = lastSeq < 0 || !state;
       state = next;
       deadline = next.msLeft ? Date.now() + next.msLeft : 0;
-      build();
-      root.hidden = false;
-      music("tycoon");
-      const fresh = state.notes.filter((n) => n.seq > lastSeq);
-      if (fresh.length) lastSeq = fresh.at(-1).seq;
-      if (first) {
-        lastSeq = state.notes.at(-1)?.seq ?? 0;
-        for (const p of state.players) at.set(p.id, p.at);
-        if (state.dice) state.dice.forEach((v, i) => dice[i].show(v));
-        draw();
-        return;
+      const newest = state.notes.at(-1)?.seq ?? 0;
+      const gap = lastSeq < 0 || (state.notes.length && state.notes[0].seq > lastSeq + 1);
+      const fresh = gap ? [] : state.notes.filter((n) => n.seq > lastSeq);
+      lastSeq = Math.max(lastSeq, newest);
+      if (gap || !v || document.hidden) {
+        generation++;
+        pending = 0;
+        chain = Promise.resolve();
+        fx.jump();
+        return void settle();
       }
-      queue(fresh);
-      draw();
+      // Names, chat and who is here change at any time, also in the middle of an effect.
+      for (const p of v.seats) {
+        const now = state.players.find((x) => x.id === p.id);
+        if (now) Object.assign(p, { connected: now.connected, said: bubble(p.id)?.textContent ?? "" });
+      }
+      const gen = generation;
+      for (const note of fresh) {
+        pending++;
+        chain = chain.then(() => play(note, gen)).finally(() => {
+          if (gen !== generation) return;
+          if (--pending === 0) settle();
+          else drawDock();
+        });
+      }
+      if (!pending) settle();
+      else {
+        view.draw(v);
+        drawDock();
+        drawPanels();
+      }
     },
-
-    /** Only what players said changed. */
     redraw() {
-      if (state && !root.hidden) drawPlates();
+      if (!state || !v) return;
+      for (const p of v.seats) p.said = bubble(p.id)?.textContent ?? "";
+      if (view.fit() && !pending) return void settle();
+      view.draw(v);
+      drawDock();
+      drawPanels();
     },
-
-    /** Back to the lobby, the results or the shelf. */
-    hide() {
-      root.hidden = true;
-      open?.dialog.close();
-      $("ty-panel").replaceChildren();
-      $("ty-panel").dataset.id = "";
-      $("ty-event").replaceChildren();
-    },
-
-    /** Forget the game: another one starts counting from one again. */
+    busy: () => pending > 0,
     reset() {
-      this.hide();
       generation++;
+      fx.jump();
+      state = v = panel = trade = null;
+      lastSeq = -1;
       pending = 0;
       chain = Promise.resolve();
-      lastSeq = -1;
+      line = sent = dropped = "";
       shownTurn = null;
-      state = null;
-      at.clear();
+      ended = true;
+      view.drop();
     },
   };
 }
 
-/** The final count, for the results view. */
+// ---------- the end ----------
+
+/** The final ranking, for the results page. */
 export function standings(state) {
-  const ranked = [...state.players].sort((a, b) => Number(a.bankrupt) - Number(b.bankrupt) || b.worth - a.worth);
+  const ranked = [...state.players].sort((a, b) => b.worth - a.worth);
   const winner = state.players.find((p) => p.id === state.winner);
-  const broke = state.players.filter((p) => p.bankrupt).map((p) => p.name);
-  const owned = (p) => state.deeds.filter((d) => d.owner === p.id);
   return {
     winner,
-    title: winner ? `${winner.id === state.you ? "You are" : `${winner.name} is`} the tycoon` : "Game over",
-    sub: `${broke.length ? `${broke.join(" and ")} went bankrupt. ` : ""}Money, cities and buildings are counted.`,
+    title: winner ? `${winner.id === state.you ? "You win" : `${winner.name} wins`} the Grand Tour` : "Game over",
+    sub: state.round >= state.rounds ? "Fifteen rounds, all counted up." : "Everyone else left the table.",
     rows: ranked.map((p) => {
-      const houses = owned(p).reduce((n, d) => n + (d.level < 5 ? d.level : 0), 0);
-      const hotels = owned(p).filter((d) => d.level === 5).length;
-      const parts = [`${owned(p).length} owned`, houses && `${houses} ${houses === 1 ? "house" : "houses"}`, hotels && `${hotels} ${hotels === 1 ? "hotel" : "hotels"}`];
-      return { player: p, total: p.worth, detail: p.bankrupt ? "Bankrupt" : parts.filter(Boolean).join(", ") };
+      const cities = state.deeds.filter((d) => d.owner === p.id).length;
+      const marks = state.marks.filter((id) => id === p.id).length;
+      const parts = [`${cities} ${cities === 1 ? "city" : "cities"}`, marks && `${marks} ${marks === 1 ? "landmark" : "landmarks"}`, p.busts && `${p.busts} fresh ${p.busts === 1 ? "start" : "starts"}`];
+      return { player: p, total: p.worth, detail: parts.filter(Boolean).join(", ") };
     }),
   };
 }

@@ -9,9 +9,9 @@ import crypto from "node:crypto";
 import { RuleError } from "./lamps.js";
 
 export const LUDO_SEATS = 4;
-/** The ring square each colour starts on: coral, teal, violet, amber, clockwise round the board. */
+/** The ring square each colour starts on: red, green, blue, yellow, clockwise round the board. */
 export const START = [39, 0, 13, 26];
-/** Start squares and stars: nobody is sent home from these. */
+/** Start squares and lantern squares: nobody is sent home from these. */
 export const SAFE = [0, 8, 13, 21, 26, 34, 39, 47];
 export const YARD = -1;
 export const HOME = 56;
@@ -41,6 +41,10 @@ export interface LudoPlayer {
 export const cellOf = (color: number, place: number) => (START[color] + place) % RING;
 const fair = () => 1 + crypto.randomInt(6);
 
+/** How long a game is: all four pawns, or two with one of them already out. */
+export const MODES = ["classic", "quick"] as const;
+export type Mode = (typeof MODES)[number];
+
 export class Ludo {
   readonly players: LudoPlayer[];
   phase: "playing" | "gameOver" = "playing";
@@ -56,7 +60,7 @@ export class Ludo {
 
   constructor(
     seats: { id: string; color: number }[],
-    mode: "classic" | "quick" = "classic",
+    mode: Mode = "classic",
     private readonly luck: () => number = fair,
   ) {
     if (seats.length < 2) throw new RuleError("need_players");

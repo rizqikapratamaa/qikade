@@ -39,7 +39,7 @@ opens the same form in a dialog instead. Signing out goes to `/`; a 401 from an 
 `/login`.
 
 **How to play** is, for Seven Lamps, an eight-step dialog with a practice hand, and for World Tycoon
-five steps without one (ADR-0029). The practice hand is a small copy, in the
+six steps without one (ADR-0039). The practice hand is a small copy, in the
 browser, of drawing number cards, repeats and the sum (`practiceDraw` and friends in `lamps-cards.js`). It touches no room and no
 score; the server stays the only referee (ADR-0027). If the rules in `lamps.ts` change, change the
 dialog and these functions with them.
@@ -87,3 +87,5 @@ No new dependency, no third-party origin, and no change to the CSP.
 - 2026-12-28: the Seven Lamps rules have eight steps and the practice deck goes up to 13 (ADR-0033); on a phone they have a title row above the picture. The home page and the box show the new cards. The "front door" browser test runs now and passes in all three browser projects.
 - 2026-12-29: the home page and the shelf offer the way back to an arcade table (ADR-0034).
 - 2026-12-29: the shelf has five boxes and wraps below 1481 px; "How to play" covers Candlewick Poker (ADR-0035), and the game dialog has "Play vs computer" (ADR-0036).
+- 2026-12-29: Ludo's box, card and rules show Ludo: Shadow Village (ADR-0038).
+- 2026-12-30: World Tycoon's "How to play" rewritten for Grand Tour (ADR-0039).

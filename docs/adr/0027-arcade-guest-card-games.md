@@ -58,7 +58,7 @@ dependency and no WebSocket. Every change sends each seat a full snapshot; a pin
 every 20 s because Cloudflare closes a quiet connection after 100 s. A second connection for a seat
 replaces the first, which is told (`{type: "replaced"}`) so that it does not reconnect.
 
-**Limits.** 8 seats a room (6 for World Tycoon, 4 for Ludo and Candlewick Poker, 12 for Wolf Moon; ADR-0029 to 0031, 0035); 200 rooms in all; 5 open rooms per creating address; names 16 and messages
+**Limits.** 8 seats a room (6 for World Tycoon, 4 for Ludo and Candlewick Poker, 12 for Wolf Moon; ADR-0030, 0031, 0035, 0039); 200 rooms in all; 5 open rooms per creating address; names 16 and messages
 200 characters, with control and direction-override characters removed; 5 messages per seat per 5 s.
 An empty room is dropped after 2 minutes if nobody ever connected, otherwise after 10 minutes. A lobby
 seat that stops connecting is freed after 5 minutes.
@@ -66,7 +66,7 @@ seat that stops connecting is freed after 5 minutes.
 **Nobody can stall a table.** In Seven Lamps the server moves on after 45 s, or 15 s if the player it waits for
 is not connected: on their turn it banks for them, and a card they had to aim is thrown away (ADR-0033). A room with computer players stops instead while no person is at it (ADR-0036). Nobody can join a game that has started; "Play again" returns to the lobby.
 
-**The rules of Seven Lamps** (World Tycoon's are in ADR-0029). Players draw or bank. A repeated number
+**The rules of Seven Lamps** (World Tycoon's are in ADR-0039). Players draw or bank. A repeated number
 blows the player's round. Seven number cards in one hand end the round for everyone and add 15. A game
 ends when one player leads at or past 100, 200 or 300. The deck of 125 cards, what each card does and how
 a player aims one are in ADR-0033.
@@ -75,8 +75,7 @@ a player aims one are in ADR-0033.
 box per game; choosing the selected box, or "Play", opens a dialog with the nickname, the buddy, "Create a room", "Play vs computer" (ADR-0036) and "Join with
 code" (an invite link opens it too). Player names and chat reach the DOM only as text nodes. Card and
 buddy drawings are original constant SVG paths. The nickname and buddy are remembered per device
-(ADR-0023). The looping animations are the pictures in the rules dialog and a World Tycoon pawn while
-it walks, and the lanterns and flames of Candlewick Poker (ADR-0035); the reduced-motion rules in `base.css` stop them. Particles and sound are ADR-0029.
+(ADR-0023). The looping animations are the pictures in the rules dialog, and the lanterns and flames of Candlewick Poker (ADR-0035); the reduced-motion rules in `base.css` stop them. Particles and sound are ADR-0029.
 
 ## Alternatives considered
 
@@ -137,3 +136,5 @@ it walks, and the lanterns and flames of Candlewick Poker (ADR-0035); the reduce
 - 2026-12-29: a fifth game, Candlewick Poker (ADR-0035), and computer players in every game (ADR-0036): `solo` when a room is made, and the host action `bots`.
 - 2026-12-29: the chat shows who is typing (ADR-0037): one more seat route, nothing stored.
 - 2026-12-29: Candlewick Poker, computer players, away and return and the typing sign were deployed. In production a guest opened a room against the computer, a second joined it by code, chatted and was dealt in, with no console errors.
+- 2026-12-29: Ludo has a new look (ADR-0038) and one more host action before the start, `bot`: a computer player at a chosen colour.
+- 2026-12-30: World Tycoon became Grand Tour (ADR-0039); nothing on its board loops.

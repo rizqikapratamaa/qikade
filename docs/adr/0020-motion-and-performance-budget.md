@@ -108,3 +108,6 @@ phone every dropped frame shows. Accessibility requires respecting reduced-motio
 - 2026-12-28: the Seven Lamps table plays one effect per card, all of them finite, with `transform` and `opacity` only; reduced motion shows the result at once (ADR-0033). No new loop. The player page is unchanged.
 - 2026-12-29: Candlewick Poker (ADR-0035) has small loops while its table waits: four lanterns bob and flames flicker, with `transform` only and off with reduced motion. The player page is unchanged.
 - 2026-12-29: the arcade chat has one more loop, three small dots while somebody types (ADR-0037), off with reduced motion. The player page is unchanged.
+- 2026-12-29: Ludo: Shadow Village (ADR-0038): larger effects, all finite, with `transform` and `opacity` only. The incense smoke ends with the turn. Reduced motion shows short fades. The player page is unchanged.
+- 2026-12-29: Wolf Moon: Pine Hollow (ADR-0031): one-off full-screen scenes in SVG that move only transform and opacity, with
+  rain that repeats only as long as its scene. They can be skipped, and reduced motion shows the finished picture. The player page is unchanged.

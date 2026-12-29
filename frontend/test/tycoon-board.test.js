@@ -1,48 +1,44 @@
 // The board the browser prints has to be the board the server charges for.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BOARD, CARDS, SPACES as PRINTED, onBand, rect, spot, tycoonLine } from "../js/tycoon-board.js";
-import { LANDMARKS } from "../js/tycoon-art.js";
-import { DECKS, SPACES, TRANSPORT_RENT, UTILITY_TIMES } from "../../backend/src/tycoon.ts";
+import * as page from "../js/tycoon-board.js";
+import { BOARD, CARDS, EVENTS, REGIONS, RULES, SHARE_MAX, SPACES, TOUR_ROUNDS } from "../../backend/src/tycoon.ts";
 
-test("every printed price, rent and building cost is the one the server uses", () => {
-  assert.equal(PRINTED.length, SPACES.length);
+test("every printed space, price and rent is the one the server uses", () => {
+  assert.equal(page.BOARD, BOARD);
+  assert.equal(page.SPACES.length, SPACES.length);
   SPACES.forEach((space, at) => {
-    const printed = PRINTED[at];
-    if (space.kind === "city") {
-      assert.deepEqual([printed.kind, printed.price, printed.house, printed.rent, printed.group], ["city", space.price, space.house, space.rent, space.group], `space ${at}`);
-      assert.ok(LANDMARKS[printed.name], `${printed.name} has a drawing`);
-    } else if (space.kind === "transport" || space.kind === "utility") assert.deepEqual([printed.kind, printed.price], [space.kind, space.price], `space ${at}`);
-    else if (space.kind === "tax") assert.equal(printed.note, `Pay ${space.amount}K`);
-    else if (space.kind === "card") assert.equal(printed.icon, space.deck);
-    else assert.equal(printed.price, 0);
+    const printed = page.SPACES[at];
+    if (space.kind === "city") assert.deepEqual([printed.kind, printed.region, printed.price], ["city", space.region, space.price], `space ${at}`);
+    else assert.equal(printed.kind, space.kind, `space ${at}`);
   });
-  assert.deepEqual(TRANSPORT_RENT, [25, 50, 100, 200]);
-  assert.deepEqual(UTILITY_TIMES, [4, 10]);
+  assert.deepEqual(page.REGIONS.map((r) => r.at), REGIONS.map((r) => [...r]));
+  assert.ok(page.REGIONS.every((r) => r.cities.length === r.at.length));
+  assert.deepEqual([page.PRICES, page.PRICE_STEP, page.UPGRADE, page.RENT, page.RENT_CAP], [RULES.price, RULES.step, RULES.up, RULES.rent, RULES.cap]);
+  assert.deepEqual([page.SALARY, page.FLY, page.ROUNDS], [RULES.salary, RULES.fly, TOUR_ROUNDS]);
+  assert.equal(SHARE_MAX, 2);
 });
 
-test("every card the server can turn over has its words", () => {
-  for (const [deck, ids] of Object.entries(DECKS)) for (const id of ids) assert.equal(CARDS[id]?.[0], deck, id);
-  assert.equal(Object.keys(CARDS).length, DECKS.chance.length + DECKS.fund.length);
+test("every card, event, landmark and level the server knows has its words", () => {
+  assert.deepEqual(Object.keys(page.CARDS).sort(), [...CARDS].sort());
+  assert.deepEqual(Object.keys(page.EVENTS).sort(), [...EVENTS].sort());
+  assert.equal(page.LANDMARKS.length, REGIONS.length);
+  assert.equal(page.POWERS.length, REGIONS.length);
+  assert.equal(page.LEVELS.length, RULES.rent.length);
 });
 
-test("the 40 spaces go round the edge without overlapping, and pawns and houses stay on them", () => {
-  const boxes = SPACES.map((_, at) => rect(at));
-  boxes.forEach((a, i) => {
-    assert.ok(a.x >= 0 && a.y >= 0 && a.x + a.w <= BOARD && a.y + a.h <= BOARD);
-    boxes.slice(i + 1).forEach((b) => assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y));
-    for (let color = 0; color < 6; color++) {
-      const [x, y] = spot(i, color);
-      assert.ok(x > a.x && x < a.x + a.w && y > a.y && y < a.y + a.h, `pawn ${color} on ${i}`);
-    }
-    const house = onBand(i, 2, 13, 13);
-    assert.ok(house.x >= a.x && house.y >= a.y && house.x + house.w <= a.x + a.w && house.y + house.d <= a.y + a.h);
-  });
+test("money is written the way the cards write it", () => {
+  assert.equal(page.money(1200), "1,200K");
+  assert.equal(page.money(-30), "-30K");
 });
 
-test("events read as sentences for the player and for everyone else", () => {
-  const name = () => "Dita";
-  assert.equal(tycoonLine({ kind: "buy", player: "p1", space: 1 }, name, "p1"), "You bought Manila");
-  assert.equal(tycoonLine({ kind: "rent", player: "p2", to: "p1", space: 3, amount: 8 }, name, "p1"), "Dita paid you 8K rent in Hanoi");
-  assert.equal(tycoonLine({ kind: "owes", player: "p2", amount: 200 }, name, "p1"), "Dita needs 200K");
+test("the 24 spaces go round the edge of the drawn board without overlapping", () => {
+  assert.equal(page.TILES.length, BOARD);
+  assert.equal(page.AT.length, BOARD);
+  const boxes = page.TILES.map((t) => t.box);
+  for (const [u0, v0, u1, v1] of boxes) assert.ok(u0 >= -1e-9 && v0 >= -1e-9 && u1 <= 1 + 1e-9 && v1 <= 1 + 1e-9 && u1 > u0 && v1 > v0);
+  boxes.forEach((a, i) =>
+    boxes.slice(i + 1).forEach((b, k) => assert.ok(Math.min(a[2], b[2]) - Math.max(a[0], b[0]) < 1e-9 || Math.min(a[3], b[3]) - Math.max(a[1], b[1]) < 1e-9, `spaces ${i} and ${i + 1 + k} overlap`)),
+  );
+  for (const [x, y] of page.AT) assert.ok(x > 0 && x < page.BOARD_W && y > 0 && y < page.BOARD_H);
 });

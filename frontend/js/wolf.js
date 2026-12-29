@@ -1,24 +1,19 @@
-// Wolf Moon's screens (ADR-0031): the card you were dealt, the village by night and by day, and who
-// was who at the end. The server sends each seat only what it may know; nothing is worked out here
-// that would need more than that.
+// Wolf Moon: Pine Hollow's screens (ADR-0031): the card you were dealt, the houses by night and by day,
+// the big moments between them, and who was who at the end. The server sends each seat only what it may
+// know; nothing is worked out here that would need more than that. The big moments last the same and
+// sound the same for every seat, and skipping one only hides your own.
 
 import { el } from "./api.js";
-import { buddy } from "./arcade-art.js";
 import { artNode } from "./art-node.js";
-import { blown, clear, confetti, fireworks, ring, sparks, zap } from "./fx.js";
+import { clear } from "./fx.js";
 import { music, sfx } from "./game-audio.js";
 import { ROLES, historyLines, mixLine, outLine, seatPlace, wolfLine } from "./wolf-text.js";
-import { CARD_BACK, LOGO, ROLE_ART, VILLAGE } from "./wolf-art.js";
+import { cardBack, fog, logo, portrait, svg } from "./wolf-art.js";
+import { backdrop, boxCover, house } from "./wolf-scene.js";
+import * as scenes from "./wolf-fx.js";
 
 const $ = (id) => document.getElementById(id);
 export { mixLine };
-
-/** The corner of the village with the moon in it. */
-function boxScene() {
-  const scene = artNode(VILLAGE.night);
-  scene.setAttribute("viewBox", "810 40 340 320");
-  return scene;
-}
 
 /** The game's box on the shelf. */
 export function wolfBox() {
@@ -26,9 +21,17 @@ export function wolfBox() {
     "span",
     { class: "gbox wf-box", "aria-hidden": "true" },
     el("span", { class: "gbox-side" }),
-    el("span", { class: "gbox-front" }, el("span", { class: "wf-box-title" }, artNode(LOGO, "wf-logo")), el("span", { class: "wf-box-scene" }, boxScene()), el("span", { class: "gbox-band" }, "5 to 12 players")),
+    el("span", { class: "gbox-front" }, el("span", { class: "wf-box-scene" }, artNode(boxCover()), el("span", { class: "wf-box-title" }, artNode(logo(), "wf-logo"))), el("span", { class: "gbox-band" }, "5 to 12 players")),
   );
 }
+
+/** A house in the lobby: lit for whoever is here, dark for who is away, waiting for a new neighbour. */
+export function wolfHouse(i, p, you) {
+  return artNode(house(i, !p ? "empty" : p.connected || p.bot ? "lit" : "dark", { buddy: p?.buddy, mood: p && p.id === you ? "happy" : "calm", day: true }), "wf-house");
+}
+
+/** The woods behind the lobby, as a picture a stylesheet can use. */
+export const wolfWoods = () => `data:image/svg+xml,${encodeURIComponent(backdrop(true).replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" width="970" height="736" '))}`;
 
 /**
  * @param {object} o
@@ -47,6 +50,9 @@ export function createWolf({ act, bubble, log, chatAs }) {
   let hidden = false; // the role card, turned over
   const seats = new Map();
   let drawnScene = false;
+  const queue = []; // big moments still to be shown
+  let playing = null;
+  let timer = 0;
 
   const player = (id) => state.players.find((p) => p.id === id);
   const name = (id) => (id === state.you ? "You" : (player(id)?.name ?? "Someone"));
@@ -56,43 +62,137 @@ export function createWolf({ act, bubble, log, chatAs }) {
   function build() {
     if (drawnScene) return;
     drawnScene = true;
-    $("wf-scene").append(el("div", { class: "wf-night" }, artNode(VILLAGE.night)), el("div", { class: "wf-day" }, artNode(VILLAGE.day)));
+    $("wf-scene").append(el("div", { class: "wf-night" }, artNode(backdrop(false))), el("div", { class: "wf-day" }, artNode(backdrop(true))));
   }
 
-  // ---------- what happened ----------
+  // ---------- the big moments ----------
 
-  const nodeOf = (id) => seats.get(id)?.querySelector(".wf-face") ?? null;
+  const buddyOf = (id) => player(id)?.buddy ?? 0;
+
+  /**
+   * A table that is narrow or tall shows a whole scene, with a band above and under it; else it fills.
+   * On a phone held upright a scene may be drawn `zoom` times as wide, cutting only its empty sides.
+   */
+  function frame(holder, zoom = 1) {
+    const meet = root.clientWidth < root.clientHeight * 1.45;
+    const wide = root.clientWidth < root.clientHeight ? zoom : 1;
+    for (const node of holder.querySelectorAll(".wf-stage")) {
+      node.setAttribute("preserveAspectRatio", meet ? "xMidYMid meet" : "xMidYMid slice");
+      node.style.width = `${wide * 100}%`;
+      node.style.left = `${(1 - wide) * 50}%`;
+    }
+  }
+
+  function show() {
+    clearTimeout(timer);
+    playing = queue.shift() ?? null;
+    const box = $("wf-cut");
+    const behind = [$("wf-village"), $("wf-end"), $("wf-deal")];
+    for (const node of behind) node.inert = Boolean(playing);
+    box.hidden = !playing;
+    if (!playing) {
+      box.replaceChildren();
+      if (state?.phase === "gameOver") drawEnding();
+      return;
+    }
+    const { art, extra, title, sub, ms, start, zoom } = playing;
+    box.replaceChildren(
+      ...[
+        artNode(art),
+        extra,
+        el("div", { class: "wf-caption" }, el("h2", {}, title), sub && el("p", {}, sub)),
+        el("button", { type: "button", class: "key small soft wf-skip", onclick: skip }, "Skip"),
+      ].filter(Boolean),
+    );
+    frame(box, zoom);
+    start?.();
+    timer = setTimeout(show, ms);
+  }
+
+  /** Only your own view: what was still to come is said in the chat, and the table is shown. */
+  function skip() {
+    for (const cut of queue.splice(0)) cut.start?.(true);
+    show();
+  }
+
+  function enqueue(cut) {
+    queue.push(cut);
+    if (!playing) show();
+  }
+
+  function stop() {
+    clearTimeout(timer);
+    queue.length = 0;
+    playing = null;
+    for (const id of ["wf-village", "wf-end", "wf-deal"]) $(id).inert = false;
+    $("wf-cut").hidden = true;
+    $("wf-cut").replaceChildren();
+  }
+
+  /** The ballots as they lay when the count closed, pinned over the barn until the headlamps come on. */
+  const lastBallots = () => el("div", { class: "wf-cut-board", "aria-hidden": "true" }, el("div", { class: "wf-board" }, el("b", {}, "Diner"), el("ul", {}, ballots().map(([voter, target], i) => el("li", { style: `animation-delay:${0.15 + i * 0.16}s` }, el("span", {}, voter), el("strong", {}, target))))));
 
   function play(note) {
     const line = wolfLine(note, name);
-    if (line) log(line, note.kind === "verdict" && Boolean(note.out));
+    const say = () => line && log(line, note.kind === "verdict" && Boolean(note.out));
     switch (note.kind) {
       case "night":
-        sfx.howl();
+        say();
+        enqueue({ art: scenes.nightfall(), zoom: 1.3, title: "Night falls", sub: "Everyone closes their eyes.", ms: scenes.LENGTHS.nightfall, start: (skipped) => !skipped && sfx.howl() });
         break;
-      case "dawn":
-        if (note.victim) {
-          sfx.taken();
-          setTimeout(() => blown(nodeOf(note.victim)), 600);
-        } else sfx.dawn();
+      case "dawn": {
+        const you = note.victim === state.you;
+        enqueue({ art: scenes.hunt(), zoom: 1.5, title: "The pack is hunting", ms: scenes.LENGTHS.hunt });
+        enqueue(
+          note.victim
+            ? {
+                art: scenes.morning(),
+                zoom: 1.3,
+                title: you ? "You were taken in the night" : `${theirName(note.victim)} was taken in the night`,
+                sub: "The window is open. The bed is cold.",
+                ms: scenes.LENGTHS.morning,
+                start: (skipped) => (say(), !skipped && sfx.taken()),
+              }
+            : { art: scenes.guard(), zoom: 1.7, title: "Nobody was taken", sub: "Someone stood in the way.", ms: scenes.LENGTHS.guard, start: (skipped) => (say(), !skipped && sfx.dawn()) },
+        );
         break;
+      }
       case "vote":
+        say();
         sfx.vote();
         break;
-      case "verdict":
-        if (note.out) {
-          sfx.gavel();
-          ring(nodeOf(note.out), "#ff5c6c");
-          sparks(nodeOf(note.out), 26, ["#ff5c6c", "#ffd27a", "#fff1cc"]);
-        } else sfx.miss();
+      case "verdict": {
+        const out = note.out && player(note.out);
+        if (!out) {
+          say();
+          sfx.miss();
+          break;
+        }
+        const you = out.id === state.you;
+        const wolf = out.role === "werewolf";
+        enqueue({ art: scenes.headlights(out.buddy), zoom: 1.7, extra: lastBallots(), title: you ? "You step into the light" : `${out.name} steps into the light`, ms: scenes.LENGTHS.headlights });
+        enqueue({
+          art: scenes.unmask(wolf, out.buddy),
+          zoom: 1.7,
+          title: `${you ? "You were" : `${out.name} was`} a ${ROLES[out.role]?.name ?? "Villager"}`,
+          sub: wolf ? "The shadow gave it away." : "It was only a shadow.",
+          ms: scenes.LENGTHS.verdict,
+          start: (skipped) => (say(), !skipped && sfx.gavel()),
+        });
         break;
+      }
       case "shot":
-        sfx.shot();
-        zap(nodeOf(note.target), "#ffd27a");
-        setTimeout(() => blown(nodeOf(note.target)), 200);
+        enqueue({
+          art: scenes.shot(buddyOf(note.target)),
+          title: `The Hunter took ${note.target === state.you ? "you" : theirName(note.target)} along`,
+          sub: "One shot left. Now none.",
+          ms: scenes.LENGTHS.shot,
+          start: (skipped) => (say(), !skipped && setTimeout(sfx.shot, 1050)),
+        });
         break;
       case "win":
-        break;
+        say();
+        break; // the end of the game is its own page
     }
   }
 
@@ -102,10 +202,11 @@ export function createWolf({ act, bubble, log, chatAs }) {
     return state.players.filter((p) => p.role === "werewolf" && p.id !== state.you).map((p) => p.name);
   }
 
-  function roleCard(role) {
-    const r = ROLES[role];
-    return el("div", { class: "wf-card", "data-role": role }, artNode(ROLE_ART[role], "wf-card-art"), el("b", {}, r.name), el("span", {}, r.text), el("small", {}, `Team ${r.team}`));
-  }
+  /** A card: the picture, and under it the name and the side. */
+  const roleCard = (role, buddy) => el("div", { class: "wf-card", "data-role": role }, artNode(portrait(role, buddy), "wf-card-art"), el("div", { class: "wf-plate" }, el("b", {}, ROLES[role].name), el("small", {}, ROLES[role].team)));
+
+  /** Three banks of fog that draw apart from a card just dealt. The same for every role. */
+  const mist = () => [0, 1, 2].map((i) => el("span", { class: `wf-mist m${i}`, "aria-hidden": "true" }, artNode(svg("0 0 400 100", fog(6, 8, 388, 84, i === 1 ? "#b9c8c2" : "#8ea4a1"), 'preserveAspectRatio="none" aria-hidden="true"'))));
 
   function drawDeal() {
     const holder = $("wf-deal");
@@ -122,19 +223,26 @@ export function createWolf({ act, bubble, log, chatAs }) {
       drawDeal();
     };
     const pack = mates();
-    holder.replaceChildren(
+    const role = ROLES[self.role];
+    // The card is kept while it is the same card, so that it is not dealt again when somebody gets ready.
+    let card = holder.querySelector(".wf-hand");
+    if (!card) holder.append((card = el("div", { class: "wf-hand" })), el("div", { class: "wf-story" }));
+    const face = `${hidden}:${self.role}`;
+    if (card.dataset.face !== face) {
+      card.dataset.face = face;
+      card.replaceChildren(...(hidden ? [el("button", { type: "button", class: "wf-turn", "aria-label": "Turn over your role card", onclick: flip }, artNode(cardBack(), "wf-back"))] : [roleCard(self.role, self.buddy), ...mist()]));
+    }
+    holder.querySelector(".wf-story").replaceChildren(
       ...[
-        el("h1", {}, hidden ? "Card hidden" : "Your role"),
-        el("p", {}, hidden ? "Tap the card to see it again." : "Only you can see this."),
-        hidden
-          ? el("button", { type: "button", class: "wf-turn", "aria-label": "Turn over your role card", onclick: flip }, artNode(CARD_BACK, "wf-back"))
-          : roleCard(self.role),
+        el("p", { class: "wf-private" }, hidden ? "Tap the card to see it again." : "Only you can see this."),
+        el("h1", {}, hidden ? "Card hidden" : role.name),
+        !hidden && el("p", { class: "wf-does" }, role.text),
         !hidden && self.role === "werewolf" && el("p", { class: "wf-pack" }, pack.length ? `Your pack: ${pack.join(" and ")}` : "You hunt alone."),
         el(
           "div",
           { class: "wf-row" },
-          !hidden && el("button", { type: "button", class: "key small soft", onclick: flip }, "Hide card"),
           el("button", { type: "button", class: "key go", disabled: self.ready, onclick: () => act("ready") }, self.ready ? "Waiting for the others" : "I am ready"),
+          !hidden && el("button", { type: "button", class: "key small soft", onclick: flip }, "Hide card"),
         ),
         el("p", { class: "wf-count" }, `${ready} of ${state.players.filter((p) => p.alive).length} players are ready`),
       ].filter(Boolean),
@@ -217,12 +325,16 @@ export function createWolf({ act, bubble, log, chatAs }) {
       node.classList.toggle("wolf", p.role === "werewolf" && state.me.role === "werewolf");
       node.setAttribute("aria-pressed", String(picked === p.id));
       node.setAttribute("aria-label", [p.name, p.id === state.you ? "you" : "", tag, votes ? `${votes} votes` : ""].filter(Boolean).join(", "));
-      const key = JSON.stringify([p.name, p.buddy, p.alive, tag, votes, said ? said.textContent : ""]);
+      // Which house is theirs stays; whether its light is on follows the night.
+      const own = state.players.findIndex((x) => x.id === p.id);
+      const light = !p.alive ? "out" : p.gone || (!p.connected && !p.bot) || (state.phase === "night" && p.id !== state.you) ? "dark" : "lit";
+      const day = state.phase === "day" || state.phase === "verdict";
+      const key = JSON.stringify([p.name, p.buddy, own, light, day, tag, votes, said ? said.textContent : ""]);
       if (node.dataset.key !== key) {
         node.dataset.key = key;
         node.replaceChildren(
           ...[
-            el("span", { class: "wf-face" }, buddy(p.buddy, !p.alive ? "blown" : "calm"), votes > 0 && el("span", { class: "wf-votes" }, String(votes))),
+            el("span", { class: "wf-face" }, artNode(house(own, light, { buddy: p.buddy, mood: p.id === state.you ? "happy" : "calm", day }), "wf-house"), votes > 0 && el("span", { class: "wf-votes" }, String(votes))),
             el("b", {}, `${p.name}${p.id === state.you ? " (you)" : ""}`),
             el("span", { class: "wf-tag" }, tag),
             said,
@@ -265,7 +377,7 @@ export function createWolf({ act, bubble, log, chatAs }) {
       } else if (role === "seer") {
         head.sub = "Seer, open your eyes.";
         const look = lookedTonight();
-        status = look ? [`${theirName(look.target)} is ${look.wolf ? "a wolf" : "not a wolf"}`, "Your vision stays private."] : ["Look into one player", "Your vision stays private."];
+        status = look ? [`${theirName(look.target)} is ${look.wolf ? "a Werewolf" : "not a wolf"}`, "Your vision stays private."] : ["Look into one player", "Your vision stays private."];
         if (!look) keys.push(picked ? send(`Look at ${chosen}`, "pick", picked) : wait("Pick a player"));
       } else if (role === "guard") {
         head.sub = "Guard, keep watch.";
@@ -304,8 +416,40 @@ export function createWolf({ act, bubble, log, chatAs }) {
     return { head, status, line, note, keys };
   }
 
+  /** Who voted whom, in seat order. */
+  const ballots = () => state.players.filter((p) => p.vote !== undefined).map((p) => [p.id === state.you ? "You" : p.name, p.vote === null ? "skips" : theirName(p.vote), p.id]);
+
+  /** The diner's noticeboard: the same public votes as under the houses, to be counted at a glance. */
+  function drawBoard() {
+    const board = $("wf-board");
+    const list = state.phase === "day" || state.phase === "verdict" ? ballots() : [];
+    board.hidden = !list.length;
+    const pins = board.querySelector("ul");
+    const had = new Map([...pins.children].map((li) => [li.dataset.voter, li]));
+    pins.replaceChildren(
+      ...list.map(([voter, target, id]) => {
+        const old = had.get(id);
+        if (old && old.dataset.target === target) return old;
+        return el("li", { "data-voter": id, "data-target": target }, el("span", {}, voter), el("strong", {}, target));
+      }),
+    );
+  }
+
+  /** The Seer's own look, in the middle of the square. Nobody else is sent `seen`. */
+  function drawMirror() {
+    const holder = $("wf-mirror");
+    const look = state.phase === "night" && state.me.alive && state.me.role === "seer" ? lookedTonight() : null;
+    const id = look ? `${look.day}:${look.target}` : "";
+    holder.hidden = !look;
+    if (holder.dataset.id === id) return;
+    holder.dataset.id = id;
+    holder.replaceChildren(...(look ? [artNode(scenes.mirror({ wolf: look.wolf, buddy: buddyOf(look.target) }))] : []));
+  }
+
   function drawVillage() {
     drawSeats();
+    drawBoard();
+    drawMirror();
     const { head, status, line, note, keys } = words();
     const set = (id, text) => {
       if ($(id).textContent !== text) $(id).textContent = text;
@@ -320,7 +464,7 @@ export function createWolf({ act, bubble, log, chatAs }) {
     const art = $("wf-role");
     if (art.dataset.role !== state.me.role) {
       art.dataset.role = state.me.role;
-      art.replaceChildren(artNode(ROLE_ART[state.me.role]));
+      art.replaceChildren(artNode(portrait(state.me.role, me().buddy)));
     }
     // Rebuilt only when it changes, so that a button keeps the focus and a press is never lost.
     const bar = $("wf-keys");
@@ -335,49 +479,59 @@ export function createWolf({ act, bubble, log, chatAs }) {
 
   // ---------- the end ----------
 
+  /** The last scene, above who was who. It waits for whatever big moment is still on. */
+  function drawEnding(again = false) {
+    const holder = $("wf-ending");
+    if (!holder || playing || (!again && holder.firstChild)) return;
+    const village = state.winner === "village";
+    const standing = state.players.filter((p) => p.alive && p.role !== "werewolf").map((p) => p.buddy);
+    holder.replaceChildren(artNode(village ? scenes.villageWins(standing) : scenes.wolvesWin()));
+  }
+
   function drawEnd() {
     const holder = $("wf-end");
     const hosting = state.host === state.you;
     const id = `${state.winner}:${state.players.map((p) => p.id + p.role).join()}:${hosting}`;
-    if (holder.dataset.id === id) return;
-    holder.dataset.id = id;
-    const village = state.winner === "village";
-    holder.replaceChildren(
-      el("h1", {}, village ? "The village wins" : "The wolves win"),
-      el("p", {}, village ? "Every wolf is out." : "The wolves are as many as everyone else."),
-      el(
-        "ul",
-        { class: "wf-cast", "aria-label": "Who was who" },
-        state.players.map((p) =>
+    if (holder.dataset.id !== id) {
+      holder.dataset.id = id;
+      const village = state.winner === "village";
+      holder.replaceChildren(
+        el(
+          "div",
+          { class: "wf-final" },
+          el("div", { id: "wf-ending" }),
+          el("div", { class: "wf-verdict" }, el("h1", {}, village ? "The village wins" : "The wolves win"), el("p", {}, village ? "Every wolf is out." : "The wolves are as many as everyone else.")),
+        ),
+        el(
+          "div",
+          { class: "wf-credits" },
+          el("h2", {}, "Who they were"),
           el(
-            "li",
-            { class: p.alive ? "" : "out", "data-role": p.role },
-            artNode(ROLE_ART[p.role]),
-            el("b", {}, `${p.name}${p.id === state.you ? " (you)" : ""}`),
-            el("span", {}, ROLES[p.role].name),
-            el("small", {}, outLine(p)),
+            "ul",
+            { class: "wf-cast", "aria-label": "Who was who" },
+            state.players.map((p) =>
+              el("li", { class: p.alive ? "" : "out", "data-role": p.role }, artNode(portrait(p.role, p.buddy)), el("b", {}, `${p.name}${p.id === state.you ? " (you)" : ""}`), el("span", {}, ROLES[p.role].name), el("small", {}, outLine(p))),
+            ),
+          ),
+          el(
+            "section",
+            { "aria-label": "What happened" },
+            el("h2", {}, "What happened"),
+            el("ol", {}, historyLines(state.history, theirName, (id) => player(id)?.role).map(([when, what]) => el("li", {}, el("b", {}, when), el("span", {}, what)))),
+          ),
+          el(
+            "div",
+            { class: "wf-row" },
+            hosting
+              ? el("button", { type: "button", class: "key go", onclick: () => act("again") }, "Play again")
+              : el("p", {}, `Waiting for ${theirName(state.host)} to open a new game.`),
+            el("button", { type: "button", class: "key small soft", onclick: () => drawEnding(true) }, "Watch again"),
+            el("button", { type: "button", class: "key small soft", onclick: () => $("leave").click() }, "Back to the arcade"),
           ),
         ),
-      ),
-      el(
-        "section",
-        { "aria-label": "What happened" },
-        el("h2", {}, "What happened"),
-        el(
-          "ol",
-          {},
-          historyLines(state.history, theirName, (id) => player(id)?.role).map(([when, what]) => el("li", {}, el("b", {}, when), el("span", {}, what))),
-        ),
-      ),
-      el(
-        "div",
-        { class: "wf-row" },
-        el("button", { type: "button", class: "key soft", onclick: () => $("leave").click() }, "Back to the arcade"),
-        hosting
-          ? el("button", { type: "button", class: "key go", onclick: () => act("again") }, "Play again")
-          : el("p", {}, `Waiting for ${theirName(state.host)} to open a new game.`),
-      ),
-    );
+      );
+    }
+    drawEnding();
   }
 
   // ---------- drawing ----------
@@ -436,20 +590,19 @@ export function createWolf({ act, bubble, log, chatAs }) {
       music(this.theme());
       const fresh = state.notes.filter((n) => n.seq > lastSeq);
       if (fresh.length) lastSeq = fresh.at(-1).seq;
-      draw();
       if (first) {
+        stop();
         lastSeq = state.notes.at(-1)?.seq ?? 0;
+        draw();
         if (next.phase === "deal") sfx.flip();
         return;
       }
+      // Before the table is drawn, so that the last page waits for the moments that lead to it.
       for (const note of fresh) play(note);
+      draw();
       if (next.phase === "gameOver" && before && before !== "gameOver") {
-        const won = (next.me.role === "werewolf") === (next.winner === "wolves");
-        if (won) {
-          sfx.win();
-          confetti(2);
-          fireworks(3);
-        } else sfx.sad();
+        if ((next.me.role === "werewolf") === (next.winner === "wolves")) sfx.win();
+        else sfx.sad();
       }
       if (next.phase === "hunter" && next.hunter === next.you && before !== "hunter") sfx.turn();
     },
@@ -460,17 +613,19 @@ export function createWolf({ act, bubble, log, chatAs }) {
 
     reset() {
       root.hidden = true;
+      stop();
       clear();
       lastSeq = -1;
       state = null;
       stage = "";
       picked = null;
       hidden = false;
-      for (const id of ["wf-deal", "wf-end", "wf-keys", "wf-role"]) {
+      for (const id of ["wf-deal", "wf-end", "wf-keys", "wf-role", "wf-mirror"]) {
         $(id).dataset.id = "";
         $(id).dataset.role = "";
         $(id).replaceChildren();
       }
+      $("wf-board").querySelector("ul").replaceChildren();
       $("wf-seats").replaceChildren();
       seats.clear();
     },

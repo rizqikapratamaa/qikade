@@ -1,6 +1,6 @@
 # ADR-0029: World Tycoon, particle effects and game sound in the arcade
 
-- **Status:** Accepted
+- **Status:** Accepted for sparks and sound; its World Tycoon game is superseded by ADR-0039
 - **Date:** 2026-12-26
 - **Related:** ADR-0003, ADR-0007, ADR-0019, ADR-0020, ADR-0023, ADR-0027, ADR-0028, ADR-0033
 
@@ -18,6 +18,9 @@ drawings.
 ## Decision
 
 ### The game
+
+> Superseded on 2026-12-30: World Tycoon is now Grand Tour (ADR-0039). The rest of this section
+> records the first version. "Sparks" and "Sound" below still hold.
 
 **The server is the referee**, as for Seven Lamps. `backend/src/tycoon.ts` rolls the dice
 (`crypto.randomInt`), holds money and deeds and applies every rule; it has no network code and takes
@@ -107,3 +110,5 @@ The shelf and the home page stay silent. The context is suspended while the page
 - 2026-12-26: the music ducks while somebody talks (ADR-0032).
 - 2026-12-28: `fx.js` gained lightning and streams, and `game-audio.js` fourteen effects, for the new cards of Seven Lamps. Its effects moved from `arcade.js` to `lamps-fx.js` (ADR-0033).
 - 2026-12-29: computer players can sit at the board (ADR-0036); `game-audio.js` gained effects and a tune for Candlewick Poker (ADR-0035).
+- 2026-12-29: `game-audio.js` has new effects for Ludo: Shadow Village, which does not use `fx.js` (ADR-0038).
+- 2026-12-30: the game, its board and its page are replaced by Grand Tour (ADR-0039); `fx.js` and `game-audio.js` serve it.

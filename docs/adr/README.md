@@ -93,8 +93,8 @@ Statuses: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by ADR-NNNN`
 | --- | --- | --- | --- |
 | [0027](0027-arcade-guest-card-games.md) | The arcade: guest card games with invite codes and unsaved chat | Accepted | `backend/src/arcade.ts`, `lamps.ts`, `frontend/js/arcade*.js`, `arcade.css` |
 | [0028](0028-front-door-home-and-sections.md) | The front door: a public home page, Arcade and Console sections | Accepted | `frontend/pages/home.html`, `home.js`, `login-form.js`, `how-to-play.js`, `app.ts` |
-| [0029](0029-world-tycoon-sparks-and-game-sound.md) | World Tycoon, particle effects and game sound | Accepted | `backend/src/tycoon.ts`, `frontend/js/tycoon*.js`, `fx.js`, `game-audio.js`, `tycoon.css` |
-| [0030](0030-ludo.md) | Ludo in the arcade | Accepted | `backend/src/ludo.ts`, `frontend/js/ludo*.js`, `ludo.css` |
+| [0029](0029-world-tycoon-sparks-and-game-sound.md) | World Tycoon, particle effects and game sound | Accepted (its game is superseded by 0039) | `frontend/js/fx.js`, `game-audio.js` |
+| [0030](0030-ludo.md) | Ludo in the arcade: the rules and the server | Accepted (its look is superseded by 0038) | `backend/src/ludo.ts`, `frontend/js/ludo-board.js` |
 | [0031](0031-wolf-moon-hidden-roles.md) | Wolf Moon: a hidden-role game, per-seat secrets and whispers | Accepted | `backend/src/wolf.ts`, `arcade.ts`, `frontend/js/wolf*.js`, `wolf.css` |
 | [0032](0032-voice-chat.md) | Voice chat in arcade rooms, relayed by the server | Accepted | `backend/src/arcade.ts`, `frontend/js/voice*.js` |
 | [0033](0033-seven-lamps-second-deck.md) | Seven Lamps, second deck: 125 cards, aimed cards and a table that plays each step | Accepted | `backend/src/lamps.ts`, `frontend/js/lamps*.js`, `arcade.css` |
@@ -102,6 +102,8 @@ Statuses: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by ADR-NNNN`
 | [0035](0035-candlewick-poker.md) | Candlewick Poker: capsa banting on one scaled stage | Accepted | `backend/src/poker*.ts`, `frontend/js/poker*.js`, `poker.css` |
 | [0036](0036-computer-players.md) | Computer players in every arcade game | Accepted | `backend/src/bots.ts`, `arcade.ts`, `frontend/js/arcade.js` |
 | [0037](0037-typing-in-the-arcade-chat.md) | Who is typing in the arcade chat | Accepted | `backend/src/arcade.ts`, `frontend/js/typing.js`, `arcade.js` |
+| [0038](0038-ludo-shadow-village.md) | Ludo: Shadow Village, a new look on one scaled stage | Accepted | `frontend/js/ludo*.js`, `ludo.css`, `backend/src/bots.ts`, `arcade.ts` |
+| [0039](0039-world-tycoon-grand-tour.md) | World Tycoon: Grand Tour, fifteen rounds on a square board | Accepted | `backend/src/tycoon.ts`, `bots.ts`, `arcade.ts`, `frontend/js/tycoon*.js`, `tycoon.css` |
 
 ## Quick map: "I want to change X, which ADRs apply?"
 
@@ -114,5 +116,5 @@ Statuses: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by ADR-NNNN`
 - **Docker, Caddy, env vars, backups:** 0015, 0016
 - **Tests:** 0017, 0024
 - **Settings, sounds:** 0023
-- **The arcade, or anything anonymous visitors can reach:** 0027, 0028, 0029, 0030, 0031, 0032, 0033, 0034, 0035, 0036, 0037, 0005, 0006
+- **The arcade, or anything anonymous visitors can reach:** 0027, 0028, 0029, 0030, 0031, 0032, 0033, 0034, 0035, 0036, 0037, 0038, 0039, 0005, 0006
 - **Leaving, backgrounding or coming back to a game:** 0034, 0014, 0021

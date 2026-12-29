@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import type { ServerResponse } from "node:http";
 import { Arcade, GAMES, TIMINGS, type Game } from "../src/arcade.js";
-import { BOT_NAMES, repeatRisk, think, type Claims } from "../src/bots.js";
+import { BOT_NAMES, ludoTime, repeatRisk, think, type Claims } from "../src/bots.js";
 import { Match, type Card } from "../src/lamps.js";
 import { Ludo } from "../src/ludo.js";
 import { Poker } from "../src/poker.js";
@@ -100,7 +100,7 @@ test("every game is played to its end against the computer", async () => {
   await Promise.all(
     GAMES.map(async (game) => {
       const { arcade, room, seat, act, line } = open(game);
-      if (game === "tycoon" || game === "ludo") act("mode", "quick");
+      if (game === "ludo") act("mode", "quick");
       if (game === "poker") act("rounds", 5);
       act("start");
       const m = room.match!;
@@ -110,15 +110,21 @@ test("every game is played to its end against the computer", async () => {
           if (m.phase === "verdict" || m.phase === "night" || m.phase === "hunter") return true;
           return m.phase === "deal" ? !me.ready : m.phase === "day" && me.alive && !m.votes.has(me.id);
         }
-        if (m instanceof Tycoon && m.auction) return !m.auction.passed.includes(seat.id) && m.auction.bidder !== seat.id && !m.player(seat.id).bankrupt;
+        if (m instanceof Tycoon) {
+          if (m.share?.who.includes(seat.id) && !m.share.yes.includes(seat.id) && !m.share.no.includes(seat.id)) return true;
+          if (m.trades.some((t) => t.to === seat.id)) return true;
+          if (m.auction) return m.auction.who.includes(seat.id) && !m.auction.passed.includes(seat.id) && m.auction.bidder !== seat.id;
+        }
         return m.waitingFor === seat.id;
       };
       await until(() => {
         if (m.phase === "gameOver") return true;
         if (m.phase === "roundEnd") act("next");
         else if (mine()) {
-          if (m instanceof Tycoon && m.auction) act("fold");
-          else if (m instanceof Tycoon && m.offer) act("answer", false);
+          const offer = m instanceof Tycoon ? m.trades.find((t) => t.to === seat.id) : undefined;
+          if (offer) act("answer", { id: offer.id, yes: false });
+          else if (m instanceof Tycoon && m.share?.who.includes(seat.id) && !m.share.yes.includes(seat.id) && !m.share.no.includes(seat.id)) act("share", false);
+          else if (m instanceof Tycoon && m.auction) act("fold");
           else if (m instanceof Wolf && m.phase === "deal") act("ready");
           else if (m instanceof Wolf && m.phase === "day") act("vote", null);
           else {
@@ -150,6 +156,24 @@ test("the table waits while the only person is away, and goes on when they are b
   arcade.close();
 });
 
+test("Ludo: the server waits as long as the table needs to show the last throw or move", () => {
+  const seats = [{ id: "a", color: 0 }, { id: "b", color: 2 }];
+  const time = (die: number, set: (m: Ludo) => void, move = true) => {
+    const m = new Ludo(seats, "classic", () => die);
+    set(m);
+    m.roll("a");
+    if (move) m.move("a", 0);
+    return ludoTime(m);
+  };
+  const out = (at: number) => (m: Ludo) => void (m.players[0].pawns[0] = at);
+  assert.equal(ludoTime(new Ludo(seats)), 0);
+  const step = time(2, out(1));
+  assert.ok(time(5, out(1)) > step, "more squares take longer");
+  assert.ok(time(3, () => {}, false) < time(6, () => {}, false), "a six is shouted");
+  const capture = time(2, (m) => { out(18)(m); m.players[1].pawns[0] = 46; });
+  assert.ok(capture > step + 3000, "a capture is the longest");
+});
+
 test("Seven Lamps: it banks a good hand in danger and draws on a small one", () => {
   const table = (cards: Card[]) => {
     const m = new Match(["a", "b"], 200, () => [1, 2, ...cards, 3, 4, 5, 6]);
@@ -172,14 +196,15 @@ test("Seven Lamps: it banks a good hand in danger and draws on a small one", () 
 test("World Tycoon: it takes a good trade and refuses a bad one", () => {
   const deal = (give: number[], get: number[], cash: number) => {
     const m = new Tycoon(["a", "b", "c"]);
-    m.stage = "end";
-    for (const [at, owner] of [[1, "b"], [3, "a"], [6, "b"], [37, "b"], [39, "a"]] as const) m.deeds.set(at, { owner, level: 0, mortgaged: false });
-    m.trade("a", { to: "b", give, get, cash });
+    m.deeds.clear();
+    for (const p of m.players) p.cash = 1200;
+    for (const [at, owner] of [[1, "a"], [2, "b"], [3, "a"], [4, "b"]] as const) m.deeds.set(at, { owner, level: 0, shares: [] });
+    m.offer("a", { to: "b", give, get, cash });
     think({ match: m, bots: new Set(["b"]), fresh: [], claims: [], nameOf: String })!.act();
     return m.notes.at(-1)!.kind;
   };
   assert.equal(deal([3], [], 0), "trade");
-  assert.equal(deal([], [37], 10), "declined", "the last city of a set is not for sale at that price");
+  assert.equal(deal([], [4], 10), "declined", "a city is not for sale for almost nothing");
 });
 
 test("Wolf Moon: a computer player decides on what its seat may know", () => {

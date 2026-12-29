@@ -7,12 +7,17 @@ import { buddy, cardBack, cardNode } from "./arcade-art.js";
 import { artNode } from "./art-node.js";
 import { glowOf } from "./lamps-art.js";
 import { BOOSTS, DRAINS, practiceDraw, practiceRisk, practiceStatus } from "./lamps-cards.js";
-import { ludoPawn } from "./ludo-board.js";
+import { banner, barrier, crane, cup, head, ninja, paper, pips, rush, slash, splash } from "./ludo-art.js";
+import { INK } from "./ludo-board.js";
+import { groundPart } from "./ludo-scene.js";
 import { cardBack as pokerBack, cardFace, wizard } from "./poker-art.js";
 import { KINDS, cardName } from "./poker-cards.js";
 import { follow } from "./toast.js";
-import { deed, die, icon, pawn, plot } from "./tycoon-view.js";
-import { ROLE_ART, VILLAGE } from "./wolf-art.js";
+import { cardArt, evArt } from "./tycoon-art.js";
+import { CARDS } from "./tycoon-board.js";
+import { cityPicture, dieFace, pic, suitcase } from "./tycoon-view.js";
+import { portrait } from "./wolf-art.js";
+import { house, townFace } from "./wolf-scene.js";
 import { ROLES } from "./wolf-text.js";
 
 /** `node`, standing at x, y on the 500 x 430 picture. */
@@ -26,6 +31,7 @@ const after = (node, seconds) => ((node.style.animationDelay = `${seconds}s`), n
 const moving = (cls, node) => (node.classList.add(...cls.split(" ")), node);
 const lamps = (cls = "") => el("div", { class: `lamp-row wide ${cls}` }, Array.from({ length: 7 }, (_, i) => after(el("i", { class: "on" }), i * 0.35)));
 const note = (text) => el("p", { class: "scene-note wide" }, text);
+const big = (text) => el("b", { class: "howto-money" }, text);
 
 /** A whole card, `width` wide. */
 function sized(card, width, options) {
@@ -182,73 +188,79 @@ function practice() {
   return { picture: [at(0, 40, lit), at(0, 120, row), at(0, 270, status), at(0, 372, chance)], keys };
 }
 
-// ---------- World Tycoon ----------
+// ---------- World Tycoon: Grand Tour ----------
 
-const dieAt = (value) => {
-  const cube = die();
-  cube.show(value);
-  return cube.node;
+const dice = (x, y, n, seconds = 0) => at(x, y, after(moving("drop", dieFace(n, 100)), seconds));
+const tag = (x, y, text, seconds = 0, cls = "") => at(x, y, after(moving("drop", el("b", { class: `gt-howto-tag ${cls}` }, text)), seconds));
+const city = (x, y, level, seconds = 0, color = 0, width = 120) => at(x, y, after(moving("drop", cityPicture(color, level, 2, width)), seconds));
+const traveller = (x, y, color, seconds = 0, size = 90) => at(x, y, after(moving("drop", suitcase(color, size)), seconds));
+const bonus = (x, y, id, seconds, tilt) => {
+  const card = el("span", { class: "gt-howto-card" }, pic(cardArt(id), { width: 70, height: 70 }), CARDS[id][0]);
+  card.style.background = CARDS[id][2];
+  return at(x, y, after(moving("drop", card), seconds), tilt);
 };
-const walker = (color, size) => pawn(color, color, size);
-const big = (text) => el("b", { class: "howto-money" }, text);
-function rolling() {
-  return [at(160, 70, moving("drop", dieAt(5))), at(290, 70, after(moving("drop", dieAt(2)), 0.3)), at(150, 190, after(moving("drop", walker(0, 140)), 0.6)), at(280, 240, after(moving("drop", walker(1, 90)), 0.9))];
-}
-const buying = () => [at(134, 24, moving("drop", deed(19)), -4)];
-const renting = () => [at(70, 130, moving("drop", walker(1, 130))), at(206, 180, after(moving("drop", big("40K →")), 0.4)), at(340, 130, after(moving("drop", walker(0, 130)), 0.8))];
-const houses = () => [at(157, 40, moving("drop", plot(1, 4))), at(157, 210, after(moving("drop", plot(1, 5)), 0.6)), at(0, 380, note("Four houses, then a hotel"))];
-const broke = () => [
-  at(100, 80, moving("drop", icon("jail", 84, "#f3ecdf"))),
-  at(208, 80, after(moving("drop", icon("chance", 84, "#ff6a3d")), 0.2)),
-  at(316, 80, after(moving("drop", icon("fund", 84, "#5cc8f0")), 0.4)),
-  at(120, 250, walker(1, 80)),
-  at(210, 180, after(moving("drop", walker(3, 150)), 0.6)),
-  at(330, 240, walker(0, 90)),
-];
+
+const choosing = () => [dice(128, 40, 5), dice(272, 40, 3, 0.2), tag(50, 220, "5 spaces", 0.6), tag(200, 270, "3 spaces", 0.8), tag(330, 220, "or all 8", 1, "gold"), traveller(205, 320, 0, 0.3)];
+const buying = () => [city(190, 40, 0), traveller(60, 120, 1, 0.3), traveller(350, 120, 2, 0.4), tag(70, 280, "Buy for 180K", 0.6, "red"), tag(290, 280, "or auction", 0.8)];
+const building = () => [city(20, 130, 1, 0, 0, 110), city(150, 100, 2, 0.4, 0, 130), city(300, 40, 3, 0.8, 0, 170), at(0, 370, note("Ticket office, stall, hotel, landmark"))];
+const joining = () => [city(190, 30, 2, 0, 1), traveller(40, 210, 0, 0.3), traveller(370, 210, 3, 0.4), tag(40, 320, "Take a share", 0.6, "gold"), tag(260, 320, "Offer a trade", 0.8)];
+const watching = () => [at(40, 40, after(moving("drop", pic(evArt("storm"), { class: "gt-howto-event" })), 0)), at(270, 40, after(moving("drop", pic(evArt("boom"), { class: "gt-howto-event" })), 0.25)), bonus(70, 210, "halfbuild", 0.6, -6), bonus(260, 210, "handshake", 0.8, 6)];
+const richest = () => [traveller(190, 60, 0, 0, 120), traveller(60, 150, 1, 0.3), traveller(350, 180, 2, 0.5), tag(178, 240, "3,240K", 0.6, "gold"), tag(52, 270, "2,710K", 0.8), tag(342, 300, "2,180K", 1), at(0, 370, note("Cash plus everything you paid for your cities"))];
 
 const TYCOON_STEPS = [
-  ["Roll and move", "Roll two dice and move clockwise. A double rolls again. Passing Start pays you 200K.", rolling],
-  ["Buy cities", "Stop on a free city to buy it. Pass on it and everyone bids in an auction.", buying],
-  ["Collect rent", "Whoever stops in your city pays rent. Own every city of one colour and the plain rent doubles.", renting],
-  ["Build houses, then a hotel", "With a full colour set, build evenly: up to four houses on each city, then a hotel. You can also trade with the others.", houses],
-  ["Do not go broke", "Sell buildings or mortgage cities to pay. The last player with money wins; a quick game ends at the first bankruptcy, and any game is counted up after 90 minutes.", broke],
+  ["Roll two dice, choose one", "Move by one die, the other, or both added together. Short hops go by train, long ones by plane.", choosing],
+  ["Buy it, or let everyone bid", "Stop on a free city to buy it. Pass, and it goes to auction, where anybody can bid.", buying],
+  ["Build up to a landmark", "One upgrade a turn. A landmark needs two cities in its region, only one player can have it, and it gives a power.", building],
+  ["Never just waiting", "When somebody buys a city, take a share and earn a tenth of its rent. Bid in auctions, and trade at any time.", joining],
+  ["Watch the world", "Each event is announced a round early. Whoever is last picks a bonus card first.", watching],
+  ["The richest traveller wins", "The game ends after fifteen rounds. Nobody is knocked out: if you cannot pay, you start again with 300K and lose 200K of your score.", richest],
 ];
 // ---------- Ludo ----------
 
-const token = (color, size = 96) => ludoPawn(color, size);
-/** A strip of board squares; `star` marks one of them safe. */
-const track = (star) => el("div", { class: "howto-track" }, Array.from({ length: 7 }, (_, i) => el("i", { class: i === star ? "star" : "" }, i === star ? "★" : "")));
-const six = () => [at(224, 40, moving("drop", dieAt(6))), at(206, 150, after(moving("drop", token(0, 150)), 0.5)), at(0, 380, note("A six brings a pawn out"))];
-const moveRound = () => [at(30, 250, track(-1)), at(224, 40, moving("drop", dieAt(4))), at(44, 170, moving("howto-walk", token(1))), at(0, 380, note("Another six, another throw"))];
-const sendHome = () => [at(30, 250, track(-1)), at(280, 170, moving("howto-knock", token(1))), at(204, 170, after(moving("drop", token(0)), 0.4)), at(0, 380, note("Teal goes back to the yard"))];
-const stars = () => [at(30, 250, track(3)), at(224, 160, moving("drop", token(1))), at(150, 170, after(moving("drop", token(0)), 0.4)), at(0, 380, note("Teal is safe on the star"))];
-const allHome = () => [...[0, 1, 2, 3].map((i) => at(96 + i * 80, 150, after(moving("drop", token(0, 120)), i * 0.25))), at(0, 380, note("The exact number gets the last one in"))];
+/** A picture `width` wide on the 590 x 570 scene that Ludo has instead (ludo.css). */
+const print = (x, y, src, width, tilt, cls = "") => at(x, y, el("img", { src, width, alt: "", class: cls }), tilt);
+const land = (node, seconds = 0) => after(moving("drop", node), seconds);
+const place = (x, y) => print(0, 0, groundPart(x, y, 190, 187, 3.1), 590);
+const goOut = () => [
+  place(150, 430),
+  print(175, 180, splash(4), 330),
+  ...[[180, 150, 0, -30], [440, 130, 1, 24], [480, 330, 2, 70], [190, 430, 1, -70], [330, 60, 2, 8]].map(([x, y, k, tilt], i) => land(print(x, y, paper(k), 54, tilt), 0.7 + i * 0.05)),
+  land(print(241, 131, ninja(0, 1), 230), 0.6),
+  print(26, 40, cup(), 120, 24),
+  land(print(172, 34, pips(6), 92, 12), 0.1),
+];
+const goRound = () => [place(150, 330), print(258, 235, ninja(0, 1), 190, 0, "fade-1"), print(258, 111, ninja(0, 1), 190, 0, "fade-2"), land(print(254, -24, ninja(0, 1), 200), 0.4), land(print(40, 450, pips(2), 96, -10), 0.1)];
+const foldThem = () => {
+  const rays = print(0, 0, rush(1280, 1256, 0, 5), 590);
+  return [rays, print(-140, 215, slash(INK, 5), 880, -24), land(print(-50, 60, head(0), 460), 0.1), land(print(380, 40, crane(2), 180, -8), 0.7), land(print(410, 400, head(2), 150, 14), 0.4)];
+};
+const lanterns = () => [place(250, 402), print(143, 90, barrier(0), 272), land(print(196, 137, ninja(2, 2), 190), 0.1), print(143, 90, barrier(1), 272)];
+const allFour = () => [place(205, 235), ...[1, 2, 3].map((n, i) => land(print(167 + i * 56, 252, ninja(0, n), 104), i * 0.2)), land(print(212, 292, ninja(0, 4), 190), 0.7), land(print(410, 24, banner(0), 150, 3), 1)];
 
 const LUDO_STEPS = [
-  ["Roll a six to start", "Your pawns wait in the yard. A six brings one out onto your starting square.", six],
-  ["Move round the board", "Move one pawn the number you roll. A six gives you another roll, but three sixes in a row end your turn.", moveRound],
-  ["Send rivals home", "Land on another player and their pawn goes back to the yard. You roll again.", sendHome],
-  ["Stars are safe", "Nobody can be sent home from a star or a starting square.", stars],
-  ["Bring all four home", "Go once round, then up your own colour. You need the exact number to finish, and first with four home wins.", allHome],
+  ["Roll a six to go out", "Your ninjas wait in the base. A six brings one out onto your clan’s first square.", goOut],
+  ["Move round the village", "Move one ninja the number you roll. A six gives you another roll, but three sixes in a row end your turn.", goRound],
+  ["Fold your rivals", "Land on another clan’s ninja and it folds into a paper crane and flies back to its base. You roll again.", foldThem],
+  ["Lantern squares are safe", "Nobody can be captured on a lantern square or on a clan’s first square.", lanterns],
+  ["Bring them all to the dojo", "Go once round, then up your own path. You need the exact number to enter. The first clan with every ninja in the dojo wins: four, or two in a quick game.", allFour],
 ];
 
-// ---------- Wolf Moon ----------
+// ---------- Wolf Moon: Pine Hollow ----------
 
 const role = (name, width) => {
-  const node = el("div", { class: "howto-role" }, artNode(ROLE_ART[name]), el("b", {}, ROLES[name].name));
+  const node = el("div", { class: `howto-role ${name}` }, artNode(portrait(name, 2)), el("b", {}, ROLES[name].name));
   node.style.width = `${width}px`;
   return node;
 };
-const village = (sky) => at(20, 30, el("div", { class: "howto-village" }, artNode(VILLAGE[sky])));
-const face = (i, mood) => {
-  const node = buddy(i, mood);
-  node.classList.add("howto-face");
+const town = (day) => at(20, 24, el("div", { class: "howto-village" }, artNode(`<svg viewBox="0 100 960 440" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">${townFace({ sky: day ? "#b9c8c2" : "#12242a", day })}</svg>`)));
+const home = (i, state, mood, day) => {
+  const node = el("div", { class: "howto-house" }, artNode(house(i, state, { buddy: i + 1, mood, day })));
   return node;
 };
-const roles = () => ["werewolf", "seer", "guard", "hunter", "villager"].map((name, i) => at(i < 3 ? 40 + i * 145 : 112 + (i - 3) * 145, i < 3 ? 30 : 220, after(moving("drop", role(name, 130)), i * 0.15)));
-const byNight = () => [village("night"), at(70, 250, moving("drop", role("werewolf", 110))), at(196, 250, after(moving("drop", role("seer", 110)), 0.3)), at(322, 250, after(moving("drop", role("guard", 110)), 0.6))];
-const byDay = () => [village("day"), ...[0, 1, 2, 3, 4].map((i) => at(64 + i * 78, 270 + (i === 2 ? -30 : 0), after(moving("drop", face(i, i === 2 ? "blown" : "calm")), i * 0.2))), at(0, 380, note("The most votes leaves; a tie spares everyone"))];
-const winning = () => [at(70, 90, moving("drop", role("villager", 150))), at(290, 90, after(moving("drop", role("werewolf", 150)), 0.5)), at(0, 340, note("Players who are out talk only among themselves"))];
+const roles = () => ["werewolf", "seer", "guard", "hunter", "villager"].map((name, i) => at(i < 3 ? 40 + i * 145 : 112 + (i - 3) * 145, i < 3 ? 14 : 222, after(moving("drop", role(name, 122)), i * 0.15)));
+const byNight = () => [town(false), at(70, 244, moving("drop", role("werewolf", 108))), at(196, 244, after(moving("drop", role("seer", 108)), 0.3)), at(322, 244, after(moving("drop", role("guard", 108)), 0.6))];
+const byDay = () => [town(true), ...[0, 1, 2, 3, 4].map((i) => at(40 + i * 86, 258 + (i === 2 ? -24 : 0), after(moving("drop", home(i, i === 2 ? "out" : "lit", "calm", true)), i * 0.2))), at(0, 370, note("The most votes leaves; a tie spares everyone"))];
+const winning = () => [at(70, 80, moving("drop", role("villager", 150))), at(290, 80, after(moving("drop", role("werewolf", 150)), 0.5)), at(0, 340, note("Players who are out talk only among themselves"))];
 const dealt = () => [
   at(
     40,

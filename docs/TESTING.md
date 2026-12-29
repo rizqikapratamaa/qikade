@@ -49,14 +49,21 @@ aim a drain from a seat and from a button, take a card with Steal, choose the fi
 it back, let a choice run out, and leave in the middle of one. With sound on, each action card has its own
 sound.
 
-World Tycoon (ADR-0029): `tycoon.test.ts` covers the rules and timers, `tycoon-board.test.js` the
-printed board. By hand, in two tabs and once on a phone: buy, auction, trade, build, rotate and
-flatten the board, finish a game, and switch music and sound effects off and on. There is no browser
-test for it yet.
+World Tycoon: Grand Tour (ADR-0039): `tycoon.test.ts` covers the rules, the room's snapshot and
+clocks, `tycoon-board.test.js` the printed board. By hand, against computer players, once on a desktop
+and once on a phone: choose a die, buy, auction, build, offer a trade, open a city card, reach the
+results; then again with reduced motion, and with music and sound effects off. `arcade.spec.js` rolls once and reads a city card.
 
 Ludo and Wolf Moon (ADR-0030, ADR-0031): `ludo.test.ts` and `wolf.test.ts` cover the rules and, for
-Wolf Moon, that no seat is sent a role, a choice or a whisper it may not have. By hand: a Ludo room on
-two devices to the results screen; a Wolf Moon room of five or more for one full game, with sound on.
+Wolf Moon, that no seat is sent a role, a choice or a whisper it may not have; `wolf-art.test.js` checks its
+drawings and `e2e/arcade.spec.js` plays the deal and the first night. By hand: a Wolf Moon room of five or more for one full
+game, with sound on, in a wide window and on a phone: watch each big moment on two seats side by side (they must run the same),
+press "Skip", try reduced motion, and check the last page and "Watch again".
+
+Ludo: Shadow Village (ADR-0038): `ludo-layout.test.js` checks the layouts; `e2e/arcade.spec.js` plays a few turns. By hand,
+with sound on, two devices, in a wide window, on a phone upright and on its side, turning the phone in the middle of an
+effect: leave the base, stop on a lantern square, capture somebody and be captured, bring a ninja to the dojo; "Skip";
+reduced motion; play to the victory, the results and "Watch the victory".
 
 Candlewick Poker (ADR-0035): `poker.test.ts` and `poker-cards.test.js`; `e2e/arcade.spec.js` plays a round. By hand,
 with sound on: a wide window, a phone upright and on its side, turning the phone in the middle of a round; a flush, a full

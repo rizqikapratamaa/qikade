@@ -51,6 +51,32 @@ everyone else.
 
 **A leaver is out, their card turned over**, and the game goes on.
 
+## The look: Pine Hollow
+
+The game is titled **Wolf Moon: Pine Hollow** and is set in a rainy logging town. The role names are the
+usual ones (Werewolf, Villager, Seer, Guard, Hunter); only the pictures belong to the town. All art is
+original SVG drawn in code (ADR-0019), in heavy ink and flat colour, with red kept for the wolves. It
+uses one self-hosted font, National Park (500, 700, 800; SIL OFL).
+
+- Seats are houses, round a road: lit, dark (asleep or away), boarded up (out). The public votes are
+  also pinned to the diner's noticeboard. On a narrow screen the houses stand in rows of four.
+- A Villager's card shows one of four trades, picked by the seat's buddy. It is not a fifth role.
+- The big moments are full-screen scenes inside the table: night falls (5 s), the pack hunts (2.2 s),
+  then either the empty house in the morning (4 s) or a guarded door (2.6 s), headlights (3.4 s) and the
+  unmasking (4.6 s), the Hunter's shot (3 s), and a last scene for each winner (8 s) above who was who.
+  The Seer's answer ripples into a hand mirror in the middle of their own square.
+- They move only `transform` and `opacity`, nothing loops for ever, and each can be skipped. Skipping
+  says in the chat at once what was still to come. With reduced motion every scene shows its finished
+  picture for the same length.
+- A guarded door is truthful: `dawn` has no victim only when the Guard saved them, because a pack that
+  picks nobody still takes somebody.
+
+**The scenes must not leak either.** Every seat gets the same scenes, in the same order, of the same
+length and with the same sound, built only from the public `notes`. A wolf's unmasking and anybody
+else's last exactly as long. No scene is played for the first snapshot (joining or reloading). Scene
+markup is built from constants and numbers; names and votes are only ever written as text. The one
+thing only one player sees is the Seer's mirror, which is silent and built from `seen`.
+
 ## Alternatives considered
 
 - **One snapshot for all, hidden by the page:** anyone could read the roles in the network log.
@@ -72,14 +98,17 @@ everyone else.
 
 - `backend/src/wolf.ts`: the rules; `backend/src/arcade.ts`: `wolfSnapshot`, `channel`, `hears`,
   `publish`
-- `frontend/js/wolf.js` (screens), `wolf-text.js` (words and places), `wolf-art.js` (drawings),
-  `art-node.js`, `frontend/css/wolf.css`
+- `frontend/js/wolf.js` (screens, the queue of scenes), `wolf-text.js` (words and places), `wolf-art.js`
+  (cards, roles, logo), `wolf-scene.js` (houses, town, forest, people), `wolf-fx.js` (the big moments),
+  `art-node.js`, `frontend/css/wolf.css`, `frontend/fonts/national-park-*.woff2`
 - `frontend/js/arcade.js` (lobby, chat), `how-to-play.js` (rules), `game-audio.js` (two tunes, effects)
 
 ## How to verify
 
 - `backend/test/wolf.test.ts`: the rules, and a full room where every seat's stream is checked for
   roles, choices and whispers it must not get.
+- `frontend/test/wolf-art.test.js`: every drawing renders, and the count and unmasking fit the server's
+  eight seconds. `e2e/arcade.spec.js` plays the deal and the first night.
 - By hand: a room of five or more, one full game; the network log of a villager shows no roles.
 
 ## Changelog
@@ -89,3 +118,6 @@ everyone else.
 - 2026-12-26: voice chat was added (ADR-0032). It follows the chat channels above, decided by the server.
 - 2026-12-29: computer players can take seats (ADR-0036). The rules are unchanged.
 - 2026-12-29: "is typing" follows the chat channels above (ADR-0037), so the night does not show who is awake.
+- 2026-12-29: the look became Pine Hollow (houses, forest, town, full-screen scenes, National Park). The
+  rules, the server, the sounds and the role names are unchanged. The chat and the join dialog keep the
+  arcade's shared look, which the design boards had redrawn.

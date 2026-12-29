@@ -17,7 +17,7 @@ so a game continues on any device.
 - **Front door:** a visitor without an account sees a home page that leads to the arcade. Signed in,
   you get your shelf, with tabs for Arcade and Console.
 - **Arcade:** at `/arcade`, anyone can play Seven Lamps, an original card game for 2 to 8, or World
-  Tycoon, a city-buying board game on a 3D board for 2 to 6, Ludo for 2 to 4, or Wolf Moon, a werewolf game
+  Tycoon: Grand Tour, a half-hour city-buying board game for 2 to 6, Ludo: Shadow Village for 2 to 4, or Wolf Moon, a werewolf game
   for 5 to 12, with chat, sound, music and, if the host allows it, voice chat. No account: one player creates a room and shares its invite code. Rooms and chat are kept in memory
   only and are never stored.
 

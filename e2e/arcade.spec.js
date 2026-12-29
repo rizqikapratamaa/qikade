@@ -202,17 +202,34 @@ async function leave({ context, page }) {
   await context.close();
 }
 
+/** World Tycoon: Grand Tour. We sit first: roll, take the first die offered, read a city. */
+async function grandTour(page) {
+  const table = page.locator("#ty-table");
+  await expect(table.locator(".gt-hit")).toHaveCount(24);
+  await expect(table.locator(".gt-rank")).toHaveCount(3);
+  await expect(table.locator(".gt-rounds b")).toHaveText("Round 1 of 15");
+  const dock = table.locator(".gt-dock");
+  await dock.getByRole("button", { name: "Roll the dice" }).click();
+  await dock.locator(".gt-option").first().click();
+  await table.getByRole("button", { name: /^Tokyo,/ }).click({ force: true });
+  await expect(table.locator(".gt-citycard h2")).toHaveText(/./);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}
+
 test("every game can be started alone against the computer", async ({ browser }) => {
-  for (const [game, table, bots] of [["Seven Lamps", "#table", 3], ["World Tycoon", "#ty-table", 3], ["Ludo", "#lu-table", 3], ["Wolf Moon", "#wf-table", 7], ["Candlewick Poker", "#po-table", 3]]) {
+  for (const [game, table, bots] of [["Seven Lamps", "#table", 3], ["World Tycoon", "#ty-table", 3], ["Ludo: Shadow Village", "#lu-table", 3], ["Wolf Moon", "#wf-table", 7], ["Candlewick Poker", "#po-table", 3]]) {
     const me = await alone(browser, game);
     const { page, errors } = me;
     await expect(page.locator("#lobby-seats .seat-note", { hasText: "Computer" })).toHaveCount(bots);
-    await page.getByRole("button", { name: "One computer player fewer" }).click();
+    // Ludo has a key on every clan's banner instead of a count.
+    if (table === "#lu-table") await page.getByRole("button", { name: /^Remove / }).last().click();
+    else await page.getByRole("button", { name: "One computer player fewer" }).click();
     await expect(page.locator("#lobby-seats .seat-note", { hasText: "Computer" })).toHaveCount(bots - 1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), game).toBe(true);
     await page.locator("#start").click();
     await expect(page.locator(table)).toBeVisible();
     await expect(page.locator("#lobby")).toBeHidden();
+    if (table === "#ty-table") await grandTour(page);
     // Alone against the computer, leaving ends it: the question says so.
     await page.locator("#leave").click();
     const ask = page.getByRole("dialog", { name: "Leave the table?" });
@@ -221,6 +238,56 @@ test("every game can be started alone against the computer", async ({ browser })
     await leave(me);
     expect(errors, game).toEqual([]);
   }
+});
+
+test("Wolf Moon: Pine Hollow: the card, night falling, and the houses", async ({ browser }) => {
+  const me = await alone(browser, "Wolf Moon");
+  const { page, errors } = me;
+  await page.locator("#start").click();
+  await expect(page.locator("#wf-deal .wf-card")).toBeVisible();
+  await page.getByRole("button", { name: "I am ready" }).click();
+  await expect(page.locator("#wf-cut h2")).toHaveText("Night falls");
+  await page.getByRole("button", { name: "Skip" }).click();
+  await expect(page.locator("#wf-cut")).toBeHidden();
+  await expect(page.locator("#wf-seats .wf-seat")).toHaveCount(8);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await leave(me);
+  expect(errors).toEqual([]);
+});
+
+test("Ludo: Shadow Village: take a clan, roll, and the turn goes round", async ({ browser }) => {
+  const me = await alone(browser, "Ludo: Shadow Village");
+  const { page, errors } = me;
+  // Two at the table, so that our turn comes round soon.
+  for (let left = 2; left >= 0; left--) {
+    await page.getByRole("button", { name: /^Remove / }).first().click();
+    await expect(page.locator("#lobby-seats .seat-note", { hasText: "Computer" })).toHaveCount(left);
+  }
+  await page.getByRole("button", { name: "Join clan Bamboo Mantis" }).click();
+  await page.getByRole("button", { name: "Add a computer player to Ember Crane" }).click();
+  await page.getByRole("radio", { name: /Quick/ }).click();
+  await expect(page.locator(".clan.mine h2")).toHaveText("Bamboo Mantis");
+  await page.locator("#start").click();
+  const table = page.locator("#lu-table");
+  await expect(table.locator(".lu-seat")).toHaveCount(2);
+  await expect(table.locator(".lu-token")).toHaveCount(4);
+
+  // Our turn comes again after the other's: roll, and move the first ninja that may.
+  let mine = 0;
+  await expect(async () => {
+    const roll = table.getByRole("button", { name: /^Roll/ });
+    // On a phone the ninjas take its place while one has to be picked.
+    if ((await roll.isVisible()) && (await roll.isEnabled())) {
+      await roll.click({ timeout: 1500 });
+      mine++;
+    }
+    const can = table.locator(".lu-token.can");
+    if (await can.count()) await can.first().press("Enter", { timeout: 1500 }).catch(() => {});
+    expect(mine).toBeGreaterThan(2);
+  }).toPass({ timeout: 60_000, intervals: [200] });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await leave(me);
+  expect(errors).toEqual([]);
 });
 
 test("Candlewick Poker: a round against the computer, to the bill", async ({ browser }) => {

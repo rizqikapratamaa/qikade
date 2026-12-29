@@ -6,7 +6,7 @@ import { showCode } from "./arcade-cards.js";
 import { btn, iconBtn } from "./ui.js";
 
 const KEY = "qikade:arcade:seat";
-const TITLES = { lamps: "Seven Lamps", tycoon: "World Tycoon", ludo: "Ludo", wolf: "Wolf Moon" };
+const TITLES = { lamps: "Seven Lamps", tycoon: "World Tycoon", ludo: "Ludo: Shadow Village", wolf: "Wolf Moon: Pine Hollow", poker: "Candlewick Poker" };
 
 function kept() {
   try {

@@ -1,230 +1,511 @@
-/* Ludo (ADR-0030): a board tilted in CSS 3D with four corners for the players. It borrows the bar, the
- * die and the lobby's layout from tycoon.css. The table keeps its colours in both themes. */
+/* Ludo: Shadow Village (ADR-0038). The table is a stage with its own pixels, scaled as one piece by
+ * ludo-view.js: sizes here are stage pixels, places come from ludo-layout.js. It keeps its colours in both
+ * themes: flat fills and ink outlines. Only transform and opacity move, and nothing moves for ever; reduced
+ * motion stops all of it (base.css). */
 
+@font-face { font-family: "Dela Gothic One"; src: url("/fonts/dela-gothic-one-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+
+.lu-table,
+.lobby.lu,
+.results.lu,
+.dialog.howto.ludo {
+  --lu-title: "Dela Gothic One", "Arial Black", sans-serif;
+  --lu-ink: #17101f;
+  --lu-paper: #f7ecd2;
+  --lu-paper-2: #e2cfa4;
+  --lu-brown: #5d4a3a;
+  --lu-night: #1d142f;
+  --lu-panel: #2a1d47;
+  --lu-cream: #fff4dc;
+  --lu-soft: #efe6ff;
+  --lu-gold: #ffc23d;
+  --lu-flame: #ff8a1f;
+}
+
+/* ---------- keys: ink outline, and they sink onto their shadow ---------- */
+.lu-table .key,
+.lobby.lu .key,
+.results.lu .key,
+.dialog.howto.ludo .key {
+  min-height: 52px;
+  padding: 0 20px;
+  border: 3px solid var(--lu-ink);
+  border-radius: 12px;
+  background: var(--lu-flame);
+  box-shadow: 0 5px 0 var(--lu-ink);
+  color: var(--lu-ink);
+  font: 400 17px / 1.15 var(--lu-title);
+  transition: transform 0.1s;
+}
+.lu-table .key.pap,
+.lobby.lu .key.pap,
+.dialog.howto.ludo .key.quiet { background: var(--lu-paper); }
+.results.lu .key.pap { background: var(--lu-paper); }
+.results.lu .key.night { background: #4b3a86; color: var(--lu-cream); }
+.lu-table .key:active:not(:disabled),
+.lobby.lu .key:active:not(:disabled),
+.results.lu .key:active:not(:disabled),
+.dialog.howto.ludo .key:active:not(:disabled) { transform: translateY(5px); box-shadow: none; }
+.lu-table .key:disabled,
+.lobby.lu .key:disabled,
+.dialog.howto.ludo .key:disabled { background: #5a4d70; color: #d9cfe6; opacity: 1; }
+.lu-table :focus-visible,
+.lobby.lu :focus-visible,
+.results.lu :focus-visible,
+.dialog.howto.ludo :focus-visible { outline: 4px solid #8fd0ff; outline-offset: 3px; }
+
+/* ---------- the table ---------- */
 .lu-table {
+  position: relative;
   height: 100%;
-  position: relative;
-  display: flex;
-  flex-direction: column;
   overflow: hidden;
-  container: lu / inline-size;
-  background: radial-gradient(ellipse 90% 80% at 50% 45%, var(--c-felt), #19121f 68%, #121016);
-  color: var(--c-felt-ink);
+  background: var(--lu-night);
+  color: var(--lu-cream);
+  user-select: none;
+  -webkit-user-select: none;
 }
+.lu-table [hidden] { display: none !important; }
 .lu-stage {
-  flex: 1;
-  min-height: 0;
-  position: relative;
-  display: grid;
-  grid-template-columns: 206px minmax(0, 1fr) 206px;
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-  column-gap: var(--s-2);
-  padding: var(--s-3) var(--s-3) 0;
-}
-.lu-players { display: contents; }
-.lu-view {
-  grid-column: 2;
-  grid-row: 1 / 3;
-  position: relative;
-  min-height: 0;
-}
-.lu-flat { position: absolute; z-index: 5; left: 50%; top: var(--s-2); transform: translateX(-50%); }
-
-/* ---------- the board ---------- */
-.lu-camera {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 600px;
-  height: 600px;
-  margin: -300px 0 0 -300px;
-  perspective: 1800px;
-  transform: scale(var(--k, 0.5));
-}
-.lu-board {
-  --tilt: 36deg;
-  position: absolute;
-  inset: 0;
-  transform-style: preserve-3d;
-  transform: rotateX(var(--tilt));
-  transition: transform 0.5s var(--ease-out, ease);
-}
-.lu-camera.flat .lu-board { --tilt: 0deg; }
-.lu-board::before {
-  content: "";
-  position: absolute;
-  inset: -16px;
-  border-radius: 22px;
-  background: #5d4835;
-  box-shadow: 0 18px 0 #33271d, 0 30px 0 rgba(0, 0, 0, 0.35);
-  transform: translateZ(-2px);
-}
-.lu-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.lu-yard-name {
   position: absolute;
   left: 0;
   top: 0;
-  max-width: 200px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #17121f;
-  font: 700 17px / 1.2 var(--font-display);
   transform-origin: 0 0;
+  font: 500 15px / 1.4 var(--font-text);
 }
-.lu-pawn {
+.lu-stage img { display: block; max-width: none; }
+.lu-stage [data-p],
+.lu-stage .lu-scene,
+.lu-board > img { position: absolute; }
+.lu-board { position: absolute; transform-origin: 0 0; }
+.lu-stage .lu-fx { position: absolute; opacity: 0; pointer-events: none; }
+.lu-clip { position: absolute; overflow: hidden; }
+.lu-layer { position: absolute; overflow: hidden; pointer-events: none; }
+.lu-shout {
+  color: var(--lu-gold);
+  font: 400 82px / 1 var(--lu-title);
+  -webkit-text-stroke: 0.2em var(--lu-ink);
+  paint-order: stroke fill;
+  text-align: center;
+  white-space: nowrap;
+}
+.lu-shout b { font-weight: 400; }
+
+/* squares: who is safe, and where a throw would lead */
+.lu-guard,
+.lu-mark { position: absolute; border: 4px solid #fff0b8; border-radius: 50%; background: rgba(255, 207, 90, 0.34); }
+.lu-mark {
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  border: 4px dashed var(--lu-ink);
+  background: var(--lu-paper);
+  color: var(--lu-ink);
+  font: 400 17px / 1 var(--lu-title);
+}
+.lu-mark.hot { background: #ff3b2f; }
+
+/* the ninjas */
+.lu-token {
   position: absolute;
   left: 0;
   top: 0;
-  width: 40px;
-  height: 55px;
+  width: 92px;
+  height: 104px;
   padding: 0;
   border: 0;
   background: none;
-  transform-origin: 50% 100%;
-  transform: translate3d(var(--x), var(--y), 2px) rotateX(calc(-1 * var(--tilt, 0deg))) scale(var(--s, 1));
-  transition: transform 0.17s linear;
+  transform-origin: 40px 96px;
+  pointer-events: none;
 }
-.lu-pawn:disabled { opacity: 1; cursor: default; }
-.lu-figure { display: block; overflow: visible; }
-.lu-pawn.can { cursor: pointer; }
-.lu-pawn.can::before { content: ""; position: absolute; inset: -6px; }
-.lu-pawn.can .lu-base { stroke: #ffd27a; stroke-width: 7; }
-/* A hop to say "me": three times, not for ever. */
-.lu-pawn.can .lu-figure { animation: lu-hop 0.55s ease-in-out 3; }
-.lu-pawn.can:hover .lu-figure,
-.lu-pawn.can:focus-visible .lu-figure { transform: translateY(-8px); }
-@keyframes lu-hop {
-  50% { transform: translateY(-12px); }
-}
+.lu-token:disabled { opacity: 1; }
+.lu-token span,
+.lu-token img { position: absolute; inset: 0; width: 92px; height: 104px; }
+.lu-token i { position: absolute; left: 8px; top: 80px; width: 64px; height: 26px; border: 5px solid #fff; border-radius: 50%; opacity: 0; }
+.lu-token.can { cursor: pointer; pointer-events: auto; }
+.lu-token.can i { opacity: 1; }
+/* A hop to say "me": six times, not for ever. */
+.lu-token.can span { animation: lu-hop 0.52s cubic-bezier(0.3, 0, 0.5, 1) 6; }
+.lu-token.can:hover img { transform: translateY(-6px); }
+@keyframes lu-hop { 50% { transform: translateY(-10px); } }
+.lu-pop { animation: lu-pop 0.4s cubic-bezier(0.3, 1.5, 0.5, 1); }
+@keyframes lu-pop { from { opacity: 0; transform: translateY(18px) scale(0.94); } }
 
-/* ---------- the four corners ---------- */
-.lu-corner {
-  position: relative;
-  align-self: start;
-  border-radius: var(--r-lg);
-  background: var(--c-paper);
-  color: var(--c-paper-ink);
-  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.4);
-}
-.lu-corner[data-colour="0"] { --who: #ff6a3d; grid-column: 1; grid-row: 2; align-self: end; margin-bottom: var(--s-2); }
-.lu-corner[data-colour="1"] { --who: #2ec4b6; grid-column: 1; grid-row: 1; }
-.lu-corner[data-colour="2"] { --who: #a99bff; grid-column: 3; grid-row: 1; }
-.lu-corner[data-colour="3"] { --who: #f2a93b; grid-column: 3; grid-row: 2; align-self: end; margin-bottom: var(--s-2); }
-.lu-corner header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  border-radius: var(--r-lg) var(--r-lg) 0 0;
-  background: var(--who);
-}
-.lu-corner header .lu-figure { flex: none; }
-.lu-corner header b {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* the banner over the dojo */
+.lu-nob b {
+  position: absolute;
+  left: 14px;
+  top: 146px;
+  width: 80px;
+  color: #fff;
+  font: 400 24px / 1 var(--lu-title);
+  -webkit-text-stroke: 5px var(--lu-ink);
+  paint-order: stroke fill;
+  text-align: center;
   white-space: nowrap;
-  font: 700 var(--fs-md) / 1.2 var(--font-display);
 }
-.lu-corner p {
+.lu-nob > i { position: absolute; left: -14px; top: 0; width: 158px; height: 13px; border: 3px solid var(--lu-ink); border-radius: 7px; background: #b57d46; }
+
+/* ---------- a player's card ---------- */
+.lu-seat {
+  position: absolute;
+  z-index: 3;
+  border: 4px solid var(--lu-ink);
+  border-radius: 14px;
+  background: var(--lu-paper);
+  box-shadow: 0 6px 0 var(--lu-ink);
+  color: var(--lu-ink);
+}
+.lu-seat.is-turn { box-shadow: 0 0 0 5px var(--lu-gold), 0 7px 0 5px var(--lu-ink); }
+.lu-crest { position: absolute; left: 0; top: 0; width: 80px; height: 96px; border-right: 4px solid var(--lu-ink); border-radius: 9px 0 0 9px; background: var(--clan); }
+.lu-mask { position: absolute; left: -8px; top: 5px; width: 92px; height: 83px; }
+.lu-seat.is-away .lu-mask { opacity: 0.45; }
+.lu-seat > b { position: absolute; left: 92px; top: 11px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; font: 400 17px / 1.2 var(--lu-title); white-space: nowrap; }
+.lu-seat.is-turn > b { max-width: 122px; }
+.lu-clan { position: absolute; left: 92px; top: 34px; color: var(--lu-brown); font: 600 13px / 1.2 var(--font-text); }
+.lu-pips { position: absolute; left: 91px; top: 55px; display: flex; gap: 3px; }
+.lu-pips img { width: 20px; height: 20px; }
+.lu-left { position: absolute; left: 92px; top: 77px; color: var(--lu-brown); font: 600 12px / 1.1 var(--font-text); }
+.lu-stick { position: absolute; left: 210px; top: 4px; width: 44px; height: 88px; opacity: 0; }
+.lu-seat.is-turn .lu-stick { opacity: 1; }
+.lu-burner { position: absolute; left: 0; top: 54px; width: 44px; height: 34px; }
+.lu-stick .lu-clip { left: 18px; top: 8px; width: 8px; height: 54px; }
+.lu-wick { position: absolute; left: 1.5px; top: 0; width: 5px; height: 54px; background: #8a4b2e; }
+.lu-ember { position: absolute; left: 16.5px; top: 3px; width: 11px; height: 11px; border: 2px solid var(--lu-ink); border-radius: 50%; background: #ff5a2b; }
+.lu-smoke { position: absolute; left: -6px; top: -32px; width: 20px; height: 34px; opacity: 0; }
+.lu-said {
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  bottom: calc(100% + 14px);
+  width: max-content;
+  max-width: 236px;
+  padding: 9px 13px;
+  border: 3px solid var(--lu-ink);
+  border-radius: 12px 12px 12px 2px;
+  background: var(--lu-paper);
+  overflow-wrap: anywhere;
+}
+.lu-said b { display: block; color: #164b99; font-size: 12px; font-weight: 700; }
+.lu-seat[data-colour="1"] .lu-said,
+.lu-seat[data-colour="2"] .lu-said { top: calc(100% + 14px); bottom: auto; border-radius: 2px 12px 12px 12px; }
+.lu-seat[data-colour="2"] .lu-said,
+.lu-seat[data-colour="3"] .lu-said { left: auto; right: 0; }
+
+/* ---------- the die ---------- */
+.lu-panel { position: absolute; z-index: 4; border: 4px solid var(--lu-ink); border-radius: 16px; background: var(--lu-panel); box-shadow: 0 6px 0 var(--lu-ink); }
+.lu-status { padding: 14px 16px 0; }
+.lu-turn { overflow: hidden; text-overflow: ellipsis; font: 400 25px / 1.15 var(--lu-title); }
+.lu-note { margin-top: 5px; min-height: 42px; color: var(--lu-soft); font-weight: 500; }
+.lu-clock { color: var(--lu-gold); font-size: 13px; font-weight: 700; }
+.lu-tray { position: absolute; width: 234px; height: 190px; transform-origin: 0 0; }
+.lu-mat { position: absolute; left: 0; top: 96px; width: 234px; height: 92px; border: 4px solid var(--lu-ink); border-radius: 16px; background: #cdb577; box-shadow: inset 0 -10px 0 #a68b4d; }
+.lu-mat::after { content: ""; position: absolute; left: 10px; top: 12px; width: 206px; height: 48px; background: repeating-linear-gradient(0deg, #b99f5f 0 2px, transparent 2px 12px); }
+.lu-cup { left: 14px; top: 22px; z-index: 2; width: 96px; height: 125px; transform-origin: 48px 110px; }
+.lu-die-shade { left: 108px; top: 136px; width: 84px; height: 22px; border-radius: 50%; background: var(--lu-ink); opacity: 0.35; }
+.lu-die { left: 118px; top: 86px; width: 64px; height: 64px; }
+.lu-tilt,
+.lu-cube,
+.lu-cube img { width: 64px; height: 64px; }
+.lu-tilt { transform-style: preserve-3d; transform: rotateX(-24deg) rotateY(-26deg); }
+.lu-cube { transform-style: preserve-3d; }
+.lu-cube img { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.lu-six { left: 2px; top: -34px; width: 230px; z-index: 6; font-size: 78px; }
+.lu-panel > .key { position: absolute; }
+.lu-stage > .key { position: absolute; }
+.lu-picks { position: absolute; display: grid; gap: 7px; }
+.lu-picks button {
+  position: relative;
+  overflow: hidden;
+  border: 3px solid var(--lu-ink);
+  border-radius: 12px;
+  background: var(--lu-paper);
+  box-shadow: 0 4px 0 var(--lu-ink);
+  color: var(--lu-ink);
+}
+.lu-picks button.hot { background: #ffb39c; }
+.lu-picks button:disabled { background: #cdbf9d; opacity: 1; }
+.lu-picks button:disabled img { opacity: 0.38; }
+.lu-picks img { position: absolute; left: 0; right: 0; bottom: 25px; width: min(62px, 92%); height: auto; margin-inline: auto; }
+.lu-picks b { position: absolute; left: 5px; top: 4px; font: 400 17px / 1 var(--lu-title); }
+.lu-picks span { position: absolute; left: 0; right: 0; bottom: 7px; font: 700 12px / 1.15 var(--font-text); white-space: nowrap; }
+
+/* ---------- what a capture cuts in ---------- */
+.lu-cut { position: absolute; inset: 0; overflow: hidden; }
+.lu-cut > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.lu-cut::before,
+.lu-cut::after { content: ""; position: absolute; left: 0; right: 0; height: calc(var(--bar) * 0.63); background: var(--lu-ink); }
+.lu-cut::before { top: 0; box-shadow: 0 calc(var(--bar) * 0.37) 0 var(--lu-paper); }
+.lu-cut::after { bottom: 0; box-shadow: 0 calc(var(--bar) * -0.37) 0 var(--lu-paper); }
+.lu-cut-in { position: absolute; transform-origin: 0 0; font: 400 34px / 1.1 var(--lu-title); white-space: nowrap; }
+.lu-strikes { margin-top: 2px; color: #fff; font-size: 118px; line-height: 1; -webkit-text-stroke: 18px var(--lu-ink); paint-order: stroke fill; transform: skewX(-9deg); }
+.lu-loser { display: flex; align-items: center; gap: 12px; margin-top: 6px; font: 700 24px / 1.1 var(--font-text); }
+.lu-loser img { width: 76px; height: 68px; transform: rotate(14deg); }
+.lu-cut.small .lu-cut-in { font-size: 15px; }
+.lu-cut.small .lu-strikes { margin-top: 4px; font-size: 43px; -webkit-text-stroke-width: 8px; }
+.lu-cut.small .lu-loser { gap: 4px; margin-top: 8px; font-size: 13px; }
+.lu-cut.small .lu-loser img { width: 42px; height: 38px; }
+
+/* ---------- the winner's sky ---------- */
+.lu-sky,
+.lu-win { opacity: 0; }
+.lu-sky.on,
+.lu-win.on { opacity: 1; }
+.lu-sky > img { position: absolute; }
+.lu-sun { border-radius: 50%; background: #ffe9ae; }
+.lu-paint { position: relative; width: 1200px; height: 520px; transform-origin: 0 0; }
+.lu-win { pointer-events: none; font: 400 92px / 1 var(--lu-title); text-align: center; paint-order: stroke fill; }
+.lu-win b { display: block; color: #fff; font-weight: 400; -webkit-text-stroke: 0.2em var(--lu-ink); paint-order: stroke fill; }
+.lu-win span { display: block; margin-top: 0.3em; color: var(--lu-gold); font-size: 0.32em; -webkit-text-stroke: 0.32em var(--lu-ink); paint-order: stroke fill; }
+
+/* ---------- on a phone: small cards, and the die at the foot ---------- */
+:is([data-layout="phone"], [data-layout="low"]) {
+  .lu-seat { border-width: 3px; border-radius: 12px; }
+  .lu-crest { width: 84px; height: var(--strip); border-right: 0; border-bottom: 3px solid var(--lu-ink); border-radius: 8px 8px 0 0; }
+  .lu-mask { left: 1px; top: -5px; width: 62px; height: 56px; }
+  .lu-seat > b,
+  .lu-seat.is-turn > b { left: 7px; top: calc(var(--strip) + 6px); max-width: 74px; font-size: 13px; }
+  .lu-seat.is-turn > b { max-width: 50px; }
+  .lu-left { left: 7px; top: auto; bottom: 5px; font-weight: 700; }
+  .lu-stick { left: 54px; top: auto; bottom: 2px; width: 28px; height: 48px; }
+  .lu-burner { top: 27px; width: 28px; height: 22px; }
+  .lu-stick .lu-clip { left: 12px; top: -4px; width: 4px; height: 36px; }
+  .lu-wick { left: 0; width: 4px; height: 36px; }
+  .lu-ember { left: 9.5px; top: -8px; width: 9px; height: 9px; }
+  .lu-smoke { left: -4px; top: -20px; width: 12px; height: 20px; }
+  .lu-said,
+  .lu-seat[data-colour] .lu-said { top: calc(100% + 10px); bottom: auto; max-width: 180px; padding: 6px 10px; border-radius: 2px 12px 12px 12px; font-size: 14px; }
+  .lu-panel { border-width: 4px 0 0; border-radius: 20px 20px 0 0; box-shadow: none; }
+  .lu-status { position: absolute; padding: 0; }
+  .lu-turn { font-size: 21px; white-space: nowrap; }
+  .lu-note { min-height: 0; margin-top: 4px; font-size: 14px; line-height: 1.3; }
+}
+[data-layout="phone"] .lu-seat[data-colour="3"] .lu-said,
+[data-layout="phone"] .lu-seat[data-colour="2"] .lu-said { left: auto; right: 0; }
+[data-layout="low"] .lu-seat[data-colour="0"] .lu-said,
+[data-layout="low"] .lu-seat[data-colour="3"] .lu-said { top: auto; bottom: calc(100% + 10px); }
+[data-layout="low"] .lu-seat[data-colour] .lu-said { left: 0; right: auto; }
+[data-layout="low"] .lu-panel { border-width: 0 0 0 4px; border-radius: 0; }
+
+/* ---------- the lobby: the clans' banners in the village ---------- */
+.lobby.lu,
+.results.lu { color: var(--lu-cream); background: var(--lu-night) no-repeat center / cover; }
+.lobby.lu {
+  display: grid;
+  grid-template-columns: minmax(0, 760px) minmax(330px, 424px);
+  grid-template-rows: auto auto auto 1fr;
+  justify-content: center;
+  align-items: start;
+  gap: 16px 28px;
+  background-image: var(--lu-dusk, none);
+}
+.lobby.lu .round-table,
+.lobby.lu .ty-side { display: contents; }
+.lobby.lu .felt { display: none; }
+.lobby.lu .seats {
+  position: relative;
+  grid-column: 1;
+  grid-row: 1 / 5;
+  align-self: stretch;
+  max-height: 640px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  padding: 14px 16px 0;
+}
+/* the pole the banners hang from */
+.lobby.lu .seats::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 22px; border: 4px solid var(--lu-ink); border-radius: 10px; background: #b57d46; box-shadow: inset 0 -5px 0 #7a4a2b; }
+.clan {
+  --edge: var(--lu-ink);
+  position: relative;
+  container-type: inline-size;
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0 8px;
-  padding: 4px 10px;
+  flex-direction: column;
+  padding-bottom: 62px;
+  transition: transform 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
 }
-.lu-corner strong { font: 700 var(--fs-lg) / 1.2 var(--font-display); }
-.lu-corner p span { font-size: var(--fs-xs); color: #5a4c3d; }
-.lu-progress { display: flex; gap: 4px; padding: 0 10px 10px; }
-.lu-progress > span { flex: 1; height: 7px; border-radius: 4px; background: #d8c9ad; overflow: hidden; }
-.lu-progress i {
-  display: block;
-  height: 100%;
-  background: var(--who);
-  transform-origin: left;
-  transform: scaleX(var(--done));
-  transition: transform 0.2s linear;
+.clan::before,
+.clan::after { content: ""; position: absolute; z-index: -1; inset: 0; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 40px), 0 100%); background: var(--edge); }
+.lobby.lu .seats { isolation: isolate; }
+.clan::after {
+  inset: 0 5px 8px;
+  background:
+    linear-gradient(var(--lu-paper) 0 0) 0 19px / 100% 4px no-repeat,
+    linear-gradient(var(--lu-paper) 0 0) 0 29px / 100% 4px no-repeat,
+    linear-gradient(90deg, var(--clan) calc(100% - 22px), var(--clan-dark) 0);
 }
-.lu-corner.is-turn { box-shadow: 0 0 0 4px var(--c-lamp), 0 0 24px 4px color-mix(in srgb, var(--c-lamp) 45%, transparent); }
-.lu-corner .bubble { position: absolute; z-index: 6; left: 8px; top: 100%; margin-top: 4px; box-shadow: var(--sh-2); }
-.lu-corner[data-colour="0"] .bubble,
-.lu-corner[data-colour="3"] .bubble { top: auto; bottom: 100%; margin: 0 0 4px; }
+.clan.mine { --edge: var(--lu-gold); transform: translateY(14px); }
+.clan-mask { flex: none; display: grid; place-items: center; --mask: min(156px, 88cqi); width: var(--mask); height: var(--mask); margin: 58px auto 0; border: 5px solid var(--lu-ink); border-radius: 50%; background: var(--lu-paper); }
+.clan-mask img { width: 110%; max-width: none; }
+.clan h2 { display: grid; place-items: center; min-height: 2.16em; margin: auto 8px; padding: 12px 0; color: var(--clan-on); font: 400 clamp(17px, 14cqi, 25px) / 1.08 var(--lu-title); text-align: center; }
+.clan-who {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 204px;
+  margin: 0 12px;
+  padding: 12px 8px;
+  border: 4px solid var(--lu-ink);
+  border-radius: 12px;
+  background: var(--lu-paper);
+  color: var(--lu-ink);
+  text-align: center;
+}
+.clan-who p { min-height: 40px; margin-bottom: 6px; color: var(--lu-brown); font: 500 14px / 1.4 var(--font-text); }
+.clan-who b { overflow: hidden; text-overflow: ellipsis; font: 400 17px / 1.2 var(--lu-title); white-space: nowrap; }
+.clan .seat-note { background: none; color: var(--lu-brown); font: 700 14px / 1.4 var(--font-text); }
+.lobby.lu .clan .key { min-height: 48px; margin-top: 4px; padding: 0 4px; font-size: 14px; box-shadow: 0 4px 0 var(--lu-ink); }
+.lobby.lu .clan .key.pap { margin-top: auto; font-size: 13px; }
+.lobby.lu .clan .key + .key { margin-top: auto; }
+.lobby.lu .clan .key:last-child { margin-bottom: 4px; }
+.clan .bubble { position: absolute; z-index: 3; left: 12px; top: 40px; }
 
-.lu-die { display: grid; place-items: center; }
-.lu-die .ty-pips i { background: #c4401a; }
-.lu-bar .key.big { min-width: 170px; }
-
-@container lu (max-width: 759px) {
-  .lu-stage { display: flex; flex-direction: column; padding: var(--s-2) var(--s-2) 0; }
-  .lu-players { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-  .lu-corner,
-  .lu-corner[data-colour] { flex: 0 1 calc(50% - 6px); min-width: 0; align-self: stretch; margin: 0; }
-  .lu-corner header { padding: 2px 8px; }
-  .lu-corner header .lu-figure { width: 17px; height: 24px; }
-  .lu-corner header b { font-size: var(--fs-sm); }
-  .lu-corner p { padding: 2px 8px; }
-  .lu-corner strong { font-size: var(--fs-sm); }
-  .lu-progress { padding: 0 8px 6px; }
-  .lu-view { flex: 1; min-height: 240px; }
-  .lu-flat { position: static; transform: none; align-self: center; }
-  .lu-bar { gap: var(--s-2); padding: var(--s-2); }
-  .lu-bar .ty-status { flex: 1 1 0; min-width: 0; }
-  .lu-bar .key.big { flex-basis: 100%; }
+.lobby.lu .invite { grid-column: 2; width: 100%; border: 4px solid var(--lu-ink); border-radius: 16px; background: var(--lu-paper); box-shadow: 0 6px 0 var(--lu-ink); color: var(--lu-ink); }
+.lobby.lu .invite-code { flex: 1 1 190px; align-self: center; padding: 14px 4px 14px 18px; }
+.lobby.lu .invite-code p { font: 400 34px / 1.15 var(--lu-title); letter-spacing: 0; white-space: nowrap; }
+.lobby.lu .invite-acts { flex: 0 1 170px; gap: 12px; padding: 14px 16px 16px 8px; border: 0; }
+.lobby.lu .invite-acts > * { width: 100%; min-height: 46px; padding: 0 10px; font-size: 14px; }
+.lobby.lu .invite-acts .stub-btn { border: 3px solid var(--lu-ink); border-radius: 12px; background: var(--lu-paper); box-shadow: 0 4px 0 var(--lu-ink); color: var(--lu-ink); font: 400 13px / 1.15 var(--lu-title); }
+.lobby.lu .invite-voice { padding: 10px 18px; border-top: 3px solid var(--lu-paper-2); }
+.lobby.lu .lobby-mid { grid-column: 2; position: static; display: grid; gap: 16px; width: 100%; padding: 0; background: none; transform: none; }
+.lobby.lu .target { display: block; width: 100%; }
+.lobby.lu #target-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.lobby.lu .lobby-mid .targets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 0; background: none; }
+.lobby.lu .lobby-mid .targets button { min-height: 104px; padding: 12px 16px; border: 4px solid var(--lu-ink); border-radius: 14px; background: var(--lu-panel); box-shadow: 0 5px 0 var(--lu-ink); color: var(--lu-cream); text-align: left; }
+.lobby.lu .lobby-mid .targets [aria-checked="true"] { background: var(--lu-gold); color: var(--lu-ink); }
+.lobby.lu .targets b { display: block; font: 400 21px / 1.2 var(--lu-title); }
+.lobby.lu .targets span { display: block; margin-top: 4px; font: 500 14px / 1.35 var(--font-text); }
+.lobby.lu #start { width: 100%; min-height: 84px; font-size: 29px; }
+.lobby.lu .hint { grid-column: 2; width: 100%; padding: 10px 14px; border-radius: 10px; background: var(--lu-night); color: var(--lu-soft); font-size: 15px; font-weight: 500; }
+.lobby.lu .ty-preview { grid-column: 2; grid-row: 4; align-self: end; display: flex; justify-content: space-between; height: auto; overflow: visible; }
+.lobby.lu .ty-preview img { width: 24%; max-width: 106px; height: auto; transition: opacity 0.25s; }
+.lobby.lu .ty-preview .missing { opacity: 0.22; }
+@media (max-width: 1239px) {
+  .lobby.lu { grid-template-columns: minmax(0, 760px); grid-template-rows: none; }
+  .lobby.lu > *,
+  .lobby.lu .lobby-mid,
+  .lobby.lu .hint,
+  .lobby.lu .invite { grid-column: 1; }
+  .lobby.lu .seats { grid-row: auto; max-height: none; }
+  .lobby.lu .ty-preview { display: none; }
+}
+@media (max-width: 640px) {
+  .lobby.lu { padding: 14px; }
+  .lobby.lu .seats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; padding-inline: 8px; }
+  .clan { padding-bottom: 36px; }
+  .clan-mask { --mask: 108px; margin-top: 44px; }
+  .clan h2 { padding: 8px 0; font-size: 18px; }
+  .clan-who { flex: 1; min-height: 0; margin-inline: 10px; }
+  .clan-who p { display: none; }
+  .clan.mine { transform: none; }
+  .lobby.lu #start { min-height: 72px; font-size: 25px; }
+  .lobby.lu .invite-code { padding-bottom: 0; }
+  .lobby.lu .invite-code p { font-size: 30px; }
+  .lobby.lu .invite-acts { flex: 1 0 100%; grid-template-columns: 1fr 1fr; padding-inline: 16px; }
 }
 
-/* ---------- the lobby: the board waits beside the seats ---------- */
-.lobby.lu .seats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.lobby.lu .ty-preview .lu-camera { transform: scale(0.52); }
-.lobby.lu .seat.colour-0 { box-shadow: inset 0 4px 0 #ff6a3d; }
-.lobby.lu .seat.colour-1 { box-shadow: inset 0 4px 0 #2ec4b6; }
-.lobby.lu .seat.colour-2 { box-shadow: inset 0 4px 0 #a99bff; }
-.lobby.lu .seat.colour-3 { box-shadow: inset 0 4px 0 #f2a93b; }
-.lobby.lu .seat-face .lu-figure { margin-top: -8px; }
-.lu-sit {
-  min-height: var(--tap);
-  padding: 0 12px;
-  border-radius: var(--r-md);
-  background: var(--c-surface-2);
-  font-weight: 700;
-  font-size: var(--fs-sm);
+/* ---------- the results: towers under the winner's sky ---------- */
+.results.lu {
+  --ground: 150px;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(250px, 340px) minmax(0, 800px);
+  grid-template-rows: 1fr auto auto auto auto;
+  justify-content: center;
+  align-content: stretch;
+  gap: 12px 32px;
+  padding: 40px 32px 20px;
+  background: linear-gradient(var(--lu-ink) 0 4px, var(--lu-night) 4px) no-repeat bottom / 100% var(--ground), var(--lu-sky, none) no-repeat 72% 0 / cover, var(--lu-night);
+  text-align: left;
 }
-@media (max-width: 520px) {
-  .lobby.lu .ty-preview .lu-camera { transform: scale(0.36); }
+.results.lu > .lamps { display: none; }
+.results.lu > h1 { grid-area: 1 / 1; align-self: end; color: #fff; font: 400 clamp(44px, 5.6vw, 80px) / 0.98 var(--lu-title); -webkit-text-stroke: 0.2em var(--lu-ink); paint-order: stroke fill; overflow-wrap: anywhere; }
+.results.lu > #res-sub { grid-area: 2 / 1; justify-self: start; padding: 8px 14px; border: 3px solid var(--lu-ink); border-radius: 12px; background: var(--lu-paper); color: var(--lu-ink); font-weight: 700; }
+.results.lu .res-acts { grid-area: 3 / 1; justify-items: stretch; padding-top: 12px; }
+.results.lu #next { min-height: 70px; font-size: 24px; }
+.results.lu #res-wait:not(:empty) { padding: 8px 14px; border-radius: 10px; background: var(--lu-night); }
+.results.lu #res-more { grid-area: 4 / 1; display: grid; gap: 14px; }
+.results.lu #res-more p { padding: 0 2px 4px; color: #d9cfe6; font-size: 14px; }
+.results.lu .podium { grid-area: 1 / 2 / 6 / 3; align-self: end; gap: 10px; width: 100%; margin: 0; }
+.results.lu .podium li { gap: 0; max-width: 200px; text-align: center; }
+.lu-winner { width: 62%; max-width: 118px; height: auto; margin-bottom: -10px; }
+.place-1 .lu-winner { width: 80%; max-width: 150px; margin-bottom: -14px; }
+.tower { position: relative; display: grid; place-items: center; width: 87%; height: 128px; margin-bottom: 20px; padding-top: 22px; border: 5px solid var(--lu-ink); border-bottom: 0; background: #2a1c3f; color: var(--lu-cream); font: 400 44px / 1 var(--lu-title); }
+.place-1 .tower { height: 226px; font-size: 74px; }
+.place-2 .tower { height: 180px; }
+.place-3 .tower { height: 142px; }
+.place-4 .tower { height: 110px; }
+.tower i { position: absolute; left: -13%; right: -13%; top: -20px; height: 34px; background: var(--lu-ink); }
+.tower i,
+.tower i::after { clip-path: polygon(0 0, 14% 12%, 50% 16%, 86% 12%, 100% 0, 97% 52%, 89% 100%, 11% 100%, 3% 52%); }
+.tower i::after { content: ""; position: absolute; inset: 6px 7px 5px; background: var(--who); }
+.results.lu .p-name { font: 400 19px / 1.2 var(--lu-title); }
+.results.lu .podium strong { color: var(--lu-gold); font: 400 17px / 1.4 var(--lu-title); }
+.results.lu .p-detail { color: #d9cfe6; font-size: 14px; }
+@media (max-width: 1100px) {
+  .results.lu { display: flex; justify-content: flex-start; padding: 28px 16px 24px; background: var(--lu-sky, none) no-repeat 72% 0 / auto 620px, var(--lu-night); text-align: center; }
+  .results.lu > h1 { flex: none; align-self: center; }
+  .results.lu > #res-sub { align-self: center; }
+  .results.lu .podium { flex: none; align-self: auto; gap: 8px; margin-top: 12px; max-width: 700px; }
+  .results.lu .podium li { padding-bottom: 2px; }
+  .results.lu .p-name,
+  .results.lu .podium strong,
+  .results.lu .p-detail { width: 100%; background: var(--lu-night); }
+  .tower { margin-bottom: 0; }
+  .results.lu .res-acts { order: 1; width: min(420px, 100%); }
+  .results.lu #res-more { order: 2; width: min(420px, 100%); }
+}
+@media (max-width: 640px) {
+  .results.lu .podium { flex-direction: row; align-items: flex-end; gap: 6px; }
+  .results.lu .podium li { display: flex; flex: 1 1 0; max-width: none; padding: 0; background: none; }
+  .place-1 .tower { height: 150px; font-size: 52px; }
+  .place-2 .tower { height: 116px; }
+  .place-3 .tower { height: 92px; }
+  .place-4 .tower { height: 74px; }
+  .tower { border-width: 4px; font-size: 32px; }
+  .results.lu .p-name { font-size: 14px; }
+  .results.lu .podium strong { font-size: 11.5px; white-space: nowrap; }
+  .results.lu .p-detail { font-size: 12px; line-height: 1.3; }
+  .lu-winner { width: 84%; }
+  .place-1 .lu-winner { width: 100%; }
 }
 
-/* ---------- the final count ---------- */
-.podium .lu-figure { width: 62px; height: 85px; }
-.podium .pillar strong.words { font-size: var(--fs-lg); line-height: 1.2; text-align: center; }
+/* ---------- how to play ---------- */
+.dialog.howto.ludo { height: min(580px, calc(100dvh - 24px)); border: 5px solid var(--lu-ink); background: var(--lu-paper); color: var(--lu-ink); }
+.dialog.howto.ludo[open] { grid-template-columns: 590px minmax(0, 1fr); }
+.ludo .howto-stage { background: var(--lu-panel); }
+.ludo .scene { width: 590px; height: 570px; zoom: 1; overflow: hidden; }
+.ludo .scene img { display: block; height: auto; }
+.ludo .howto-text { border-left: 5px solid var(--lu-ink); }
+.ludo .howto-dots button { width: 46px; height: 46px; border: 3px solid var(--lu-ink); border-radius: 10px; background: var(--lu-panel); color: var(--lu-cream); font: 400 17px / 1 var(--lu-title); }
+.ludo .howto-dots [aria-current] { background: var(--lu-flame); color: var(--lu-ink); }
+.ludo .howto-body h2 { font: 400 clamp(25px, 3vw, 36px) / 1.1 var(--lu-title); }
+
+.ludo .howto-body { gap: 14px; }
+.ludo .howto-body p { color: #4a3b30; font-weight: 500; }
+.ludo .howto-close { background: var(--lu-paper-2); color: var(--lu-ink); }
+.ludo .fade-1 { opacity: 0.25; }
+.ludo .fade-2 { opacity: 0.5; }
+@media (max-width: 900px) {
+  .dialog.howto.ludo { height: calc(100dvh - 24px); }
+  .dialog.howto.ludo[open] { grid-template-columns: minmax(0, 1fr); }
+  .ludo .howto-stage { padding: 0; }
+  .ludo .scene { zoom: 0.62; }
+  .ludo .howto-text { border: 0; border-top: 5px solid var(--lu-ink); }
+}
+@media (max-width: 900px) and (max-height: 720px) { .ludo .scene { zoom: 0.48; } }
+@media (max-height: 500px) {
+  .dialog.howto.ludo[open] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ludo .howto-text { border: 0; border-left: 5px solid var(--lu-ink); }
+  .ludo .scene { zoom: 0.56; }
+}
 
 /* ---------- the box on the shelf ---------- */
-.lu-box .gbox-front { background: #2a2036; }
-.lu-plate {
-  position: absolute;
-  left: 1em;
-  right: 1em;
-  top: 1em;
-  padding: 0.7em 1em 0.5em;
-  border-radius: 0.7em;
-  background: #5d4835;
-  box-shadow: 0 0.3em 0 #33271d;
-}
-.lu-logo { display: block; width: 100%; height: auto; }
-.lu-mini {
-  position: absolute;
-  left: 1.3em;
-  right: 1.3em;
-  top: 8.4em;
-  aspect-ratio: 1;
-  transform-style: preserve-3d;
-  transform: perspective(60em) rotateX(46deg);
-  box-shadow: 0 0.8em 0 #33271d;
-}
-.lu-mini-pawn {
-  position: absolute;
-  width: 8%;
-  transform-origin: 50% 100%;
-  transform: translate(-50%, -92%) translateZ(1px) rotateX(-46deg);
-}
-.lu-mini-pawn svg { display: block; width: 100%; height: auto; overflow: visible; }
+.lu-box .gbox-side { background: #170e28; }
+.lu-box-scene { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+.lu-box-logo { position: absolute; left: 0.7em; top: 0.9em; width: 14.6em; }
+.lu-box-ninja { position: absolute; width: 3.7em; top: 14.6em; }
+.lu-box-ninja.n1 { left: 0.4em; }
+.lu-box-ninja.n3 { right: 0.3em; transform: scaleX(-1); }
+.lu-box-ninja.n2 { left: 9em; width: 4.1em; }
+.lu-box-ninja.n0 { left: 4.1em; top: 12.1em; width: 6.1em; }

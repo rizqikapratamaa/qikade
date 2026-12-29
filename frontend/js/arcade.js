@@ -11,20 +11,19 @@ import { duck, music, sfx } from "./game-audio.js";
 import { openRules } from "./how-to-play.js";
 import { createLamps, litSeven } from "./lamps.js";
 import { wireLoginLinks } from "./login-form.js";
-import { createLudo, ludoBoard, ludoBox, ludoLine, ludoStandings } from "./ludo.js";
-import { COLOURS, COLOUR_NAMES, ludoPawn } from "./ludo-board.js";
+import { clanBanner, createLudo, ludoBox, ludoCrew, ludoDusk, ludoSky, ludoStandings } from "./ludo.js";
 import { createPoker, pokerBox, pokerResults, pokerRoom } from "./poker.js";
 import { wizard } from "./poker-art.js";
 import * as settings from "./settings.js";
 import { follow, toast } from "./toast.js";
 import { celebrate, createTycoon, standings } from "./tycoon.js";
-import { PLAYER_COLORS } from "./tycoon-board.js";
-import { board3d, pawn, tycoonBox } from "./tycoon-view.js";
+import { PLAYER_COLORS, reason } from "./tycoon-board.js";
+import { boardPicture, suitcase, tycoonBox } from "./tycoon-view.js";
 import { createTyping, typingLine } from "./typing.js";
 import { btn, sheet } from "./ui.js";
 import { createVoice } from "./voice.js";
 import { dropSeat, findSeat, keepSeat } from "./way-back.js";
-import { createWolf, mixLine, wolfBox } from "./wolf.js";
+import { createWolf, mixLine, wolfBox, wolfHouse, wolfWoods } from "./wolf.js";
 import "./zoom-guard.js";
 
 settings.applyDocumentPrefs();
@@ -54,7 +53,6 @@ const ERRORS = {
   no_money: "You do not have enough money for that.",
   bad_trade: "That trade is not possible any more.",
   too_many_offers: "That is enough offers for one turn.",
-  build_evenly: "Build and sell evenly across the colour.",
   bid_too_low: "Someone has bid more already.",
   colour_taken: "Someone already has that colour.",
   need_players: "There are not enough players yet.",
@@ -63,7 +61,7 @@ const ERRORS = {
   bad_throw: "Those cards do not go together.",
   too_low: "That does not beat the pile.",
 };
-const explain = (status, code) => ERRORS[code] || (status === 429 ? "Too many tries. Wait a minute." : "That did not work. Try again.");
+const explain = (status, code) => (state?.game === "tycoon" && reason(code)) || ERRORS[code] || (status === 429 ? "Too many tries. Wait a minute." : "That did not work. Try again.");
 
 // ---------- drawing ----------
 
@@ -90,20 +88,20 @@ const GAMES = {
   },
   tycoon: {
     title: "World Tycoon",
-    lead: "Buy cities, build on them, and be the last one with money.",
-    about: "Buy cities, build houses and hotels on a 3D board, and be the last one with money.",
-    chips: ["2 to 6 players", "vs computer", "3D board", "Table chat"],
+    lead: "Fifteen rounds. The richest traveller wins.",
+    about: "Grand Tour: travel round the world, buy cities and build them up to landmarks. Nobody is knocked out.",
+    chips: ["2 to 6 players", "vs computer", "About 30 minutes", "Table chat"],
     box: tycoonBox,
   },
   ludo: {
-    title: "Ludo",
-    lead: "Roll a six to get out, and race your pawns home.",
-    about: "Roll a six to get out, race round the board, and send your friends back home on the way.",
-    chips: ["2 to 4 players", "vs computer", "3D board", "Table chat"],
+    title: "Ludo: Shadow Village",
+    lead: "Roll a six to go out, and race your ninjas to the dojo.",
+    about: "Four ninja clans race for the dojo. Roll a six to go out, and fold your rivals into paper cranes.",
+    chips: ["2 to 4 players", "vs computer", "Table chat"],
     box: ludoBox,
   },
   wolf: {
-    title: "Wolf Moon",
+    title: "Wolf Moon: Pine Hollow",
     lead: "Find the wolves before they outnumber the village.",
     about: "Hidden roles. By day the village votes a suspect out; by night the wolves take one player.",
     chips: ["5 to 12 players", "vs computer", "Village chat"],
@@ -344,7 +342,6 @@ async function connect() {
 function receive(event) {
   if (!seat) return;
   if (event.type === "state") {
-    const first = !state;
     const before = state;
     state = event;
     // Keep the table's idea of us right: we may have gone or come back while the line was being set up.
@@ -361,23 +358,15 @@ function receive(event) {
     } else if (state.game === "poker") {
       if (state.phase === "lobby") poker.reset(true);
       else poker.show(state); // the same: the last bill is counted out before the results
+    } else if (state.game === "ludo") {
+      if (state.phase === "lobby") ludo.reset(true);
+      else ludo.show(state); // the same: the winner's sky comes before the results
+    } else if (state.game === "tycoon") {
+      if (state.phase === "lobby") tycoon.reset();
+      else tycoon.show(state); // the same: the last move is played before the results
     }
     render();
-    const won = before?.phase === "playing" && state.phase === "gameOver";
-    if (state.game === "tycoon") {
-      if (state.phase === "playing") tycoon.show(state);
-      else tycoon.reset();
-      if (won) celebrate();
-    } else if (state.game === "ludo") {
-      if (state.phase === "playing") {
-        logLudo(first);
-        ludo.show(state);
-      } else {
-        if (state.phase === "gameOver") logLudo(first);
-        ludo.reset();
-        if (won) ludo.finish();
-      }
-    } else if (state.game === "wolf") {
+    if (state.game === "wolf") {
       if (state.phase === "lobby") {
         wolf.reset();
         chatAs(PLAIN_CHAT);
@@ -476,22 +465,10 @@ addEventListener("pageshow", (e) => e.persisted && seat && connect()); // back f
 $("start").addEventListener("click", () => act("start"));
 $("next").addEventListener("click", () => act(state.phase === "gameOver" ? "again" : "next"));
 const lamps = createLamps({ act, bubble: (id) => bubble(id), log: (text, bad) => addEvent(text, bad), done: () => roundOver() });
-const tycoon = createTycoon({ act, bubble: (id) => bubble(id) });
-const ludo = createLudo({ act, bubble: (id) => bubble(id) });
+const tycoon = createTycoon({ act, bubble: (id) => bubble(id), done: () => (render(), celebrate()) });
+const ludo = createLudo({ act, bubble: (id) => bubble(id), log: (text, bad) => addEvent(text, bad), done: () => render() });
 const poker = createPoker({ act, bubble: (id) => bubble(id), log: (text, bad) => addEvent(text, bad), done: () => (render(), celebrate()) });
 const wolf = createWolf({ act, bubble: (id) => bubble(id), log: (text, bad) => addEvent(text, bad), chatAs: (mode) => chatAs(mode) });
-
-let ludoSeq = 0;
-/** Sent home, got home, won: the moments worth a line in the chat. */
-function logLudo(first) {
-  const name = (id) => state.players.find((p) => p.id === id)?.name ?? "Someone";
-  if ((state.notes.at(-1)?.seq ?? 0) < ludoSeq) ludoSeq = 0; // a new game counts from one again
-  for (const note of state.notes) {
-    if (note.seq <= ludoSeq) continue;
-    ludoSeq = note.seq;
-    if (!first && ["capture", "home", "win"].includes(note.kind)) addEvent(ludoLine(note, name, state.you), note.kind === "capture" && note.victim === state.you);
-  }
-}
 
 /** The host's choice in the lobby: a score to reach, how long the game is, or who is dealt. */
 function choices(game) {
@@ -506,15 +483,18 @@ function choices(game) {
         ? [100, 200, 300].map((n) => ["target", n, String(n)])
         : game === "poker"
           ? [5, 10, 20].map((n) => ["price", n, String(n)])
-          : [["mode", "classic", "Classic"], ["mode", "quick", "Quick"]];
+          : game === "ludo"
+            ? [["mode", "classic", "Classic", "Four ninjas each"], ["mode", "quick", "Quick", "Two ninjas each, one already out"]]
+            : []; // World Tycoon is always fifteen rounds
   $("target-label").textContent = { wolf: "Special roles", lamps: "Play to", poker: "Chips per card left" }[game] ?? "How long";
   $("target-more").replaceChildren(
     ...(game === "poker" ? [["Rounds", [5, 10, 15].map((n) => ["rounds", n, String(n)])], ["Bombs beat Twos", [["bombs", true, "Yes"], ["bombs", false, "No"]]]] : []).map(([label, options]) =>
       el("div", { class: "target" }, el("span", {}, label), el("div", { class: "targets", role: "radiogroup", "aria-label": label }, options.map(([type, value, text]) => el("button", { type: "button", role: "radio", "data-type": type, "data-value": String(value), onclick: () => act(type, value) }, text)))),
     ),
   );
+  holder.parentElement.hidden = !list.length;
   holder.setAttribute("role", many ? "group" : "radiogroup");
-  holder.replaceChildren(...list.map(([type, value, label]) => el("button", { type: "button", ...(!many && { role: "radio" }), "data-value": value, onclick: () => act(type, value) }, label)));
+  holder.replaceChildren(...list.map(([type, value, label, more]) => el("button", { type: "button", ...(!many && { role: "radio" }), "data-value": value, onclick: () => act(type, value) }, more ? [el("b", {}, label), el("span", {}, more)] : label)));
 }
 
 const botCount = () => state.players.filter((p) => p.bot).length;
@@ -745,6 +725,8 @@ function viewFor() {
   if (state.game === "wolf") return "wf-table"; // its own phases, and its own ending
   // Poker counts a round out on the table itself; only the end of the game has a page.
   if (state.game === "poker") return state.phase !== "gameOver" || poker.busy() ? "po-table" : "results";
+  if (state.game === "tycoon") return state.phase !== "gameOver" || tycoon.busy() ? "ty-table" : "results";
+  if (state.game === "ludo") return state.phase !== "gameOver" || ludo.busy() ? "lu-table" : "results";
   return state.phase === "playing" || (state.game === "lamps" && lamps.busy()) ? TABLES[state.game] : "results";
 }
 
@@ -777,30 +759,40 @@ function render() {
   else renderResults(host);
 }
 
-const previews = {}; // the boards that wait in a lobby
+let map = null; // World Tycoon's board, waiting in the lobby
 
-function preview(game) {
-  if (!previews[game]) previews[game] = game === "tycoon" ? board3d() : ludoBoard();
+function preview() {
+  map ??= boardPicture();
   const holder = $("lobby-board");
-  if (holder.firstChild !== previews[game].camera) holder.replaceChildren(previews[game].camera);
-  return previews[game];
+  if (holder.firstChild !== map) holder.replaceChildren(map);
 }
 
 const SEATS = { lamps: 8, tycoon: 6, ludo: 4, wolf: 12, poker: 4 };
 
+const seatNote = (p) => (!p ? "send the code" : p.bot ? "Computer" : !p.connected ? (p.away ? "Away" : "Connecting") : p.id === state.host ? "Host" : "At the table");
+
+/** Ludo: the seats are the banners of the four clans, and an empty one can be joined. */
+function clans(hosting) {
+  const seated = [0, 1, 2, 3].map((c) => state.players.find((p) => p.color === c));
+  $("lobby-seats").replaceChildren(
+    ...seated.map((p, i) =>
+      clanBanner(i, p && { name: p.name, bot: p.bot, you: p.id === state.you, note: seatNote(p) }, { sit: () => act("colour", i), ...(hosting && { add: () => act("bot", i), remove: () => act("bot", i) }), said: p && bubble(p.id) }),
+    ),
+  );
+  $("lobby-board").replaceChildren(...ludoCrew(state.players.map((p) => p.color)));
+}
+
 /** One chair in the lobby. `p` is who sits there, if anyone. */
 function chair(i, p) {
   const { game } = state;
-  const note = !p ? "send the code" : p.bot ? "Computer" : !p.connected ? (p.away ? "Away" : "Connecting") : p.id === state.host ? "Host" : "At the table";
-  const face = !p ? "+" : game === "tycoon" ? pawn(i, p.buddy, 54) : game === "ludo" ? ludoPawn(i, 56) : game === "poker" ? wizard(p.buddy, p.id === state.you ? "happy" : "calm") : buddy(p.buddy, p.id === state.you ? "happy" : "calm");
-  // Ludo: the seats are the four colours, and an empty one can be taken.
-  const colour = game === "ludo" && !p && el("button", { type: "button", class: "lu-sit", onclick: () => act("colour", i) }, "Sit here");
+  const note = seatNote(p);
+  const face = game === "wolf" ? wolfHouse(i, p, state.you) : !p ? "+" : game === "tycoon" ? suitcase(i, 54) : game === "poker" ? wizard(p.buddy, p.id === state.you ? "happy" : "calm") : buddy(p.buddy, p.id === state.you ? "happy" : "calm");
   return el(
     "li",
-    { class: `seat at-${i}${game === "ludo" ? ` colour-${i}` : ""}${p ? "" : " empty"}` },
+    { class: `seat at-${i}${p ? "" : " empty"}` },
     el("span", { class: "seat-face" }, face),
-    el("b", {}, p ? `${p.name}${p.id === state.you ? " (you)" : ""}` : game === "ludo" ? COLOUR_NAMES[i] : "Empty seat"),
-    colour || el("span", { class: "seat-note" }, note),
+    el("b", {}, p ? `${p.name}${p.id === state.you ? " (you)" : ""}` : "Empty seat"),
+    el("span", { class: "seat-note" }, note),
     p && bubble(p.id),
   );
 }
@@ -810,22 +802,21 @@ function renderLobby(host) {
   const { game } = state;
   const seats = SEATS[game];
   const boarded = game === "tycoon" || game === "ludo";
-  $("lobby").classList.toggle("ty", boarded);
+  $("lobby").classList.toggle("ty", game === "tycoon");
   $("lobby").classList.toggle("lu", game === "ludo");
   $("lobby").classList.toggle("wf", game === "wolf");
   $("lobby").classList.toggle("po", game === "poker");
   if (game === "poker") inLibrary($("lobby"));
+  if (game === "ludo") backdrop($("lobby"), "--lu-dusk", ludoDusk());
+  if (game === "wolf") backdrop($("lobby"), "--wf-woods", wolfWoods());
   $("lobby-code").textContent = showCode(state.code);
   drawVoiceChoice(host);
   // You sit at the bottom of a round table; the others follow clockwise. At a board, seats are fixed.
   const mine = !boarded ? state.players.findIndex((p) => p.id === state.you) : 0;
-  const around = game === "ludo" ? [0, 1, 2, 3].map((c) => state.players.find((p) => p.color === c)) : [...state.players.slice(mine), ...state.players.slice(0, mine)];
-  $("lobby-seats").replaceChildren(...Array.from({ length: seats }, (_, i) => chair(i, around[i])));
-  if (game === "tycoon") preview(game).seats(state.players.map((p, i) => ({ id: p.id, color: i, buddy: p.buddy, at: 0 })));
-  if (game === "ludo") {
-    const out = state.mode === "quick" ? [0, -1] : [-1, -1, -1, -1];
-    preview(game).place(state.players.map((p) => ({ ...p, pawns: out })));
-  }
+  const around = [...state.players.slice(mine), ...state.players.slice(0, mine)];
+  if (game === "ludo") clans(hosting);
+  else $("lobby-seats").replaceChildren(...Array.from({ length: seats }, (_, i) => chair(i, around[i])));
+  if (game === "tycoon") preview();
   choices(game);
   const picked = String(boarded ? state.mode : game === "poker" ? state.price : state.target);
   [...$("targets").children].forEach((b) => {
@@ -838,7 +829,7 @@ function renderLobby(host) {
     b.disabled = !hosting;
   }
   const bots = botCount();
-  $("bots").hidden = !hosting && !bots;
+  $("bots").hidden = game === "ludo" || (!hosting && !bots); // Ludo has a key on each clan's banner
   $("bots-count").textContent = String(bots);
   $("bots-less").hidden = $("bots-more").hidden = !hosting;
   $("bots-less").disabled = !bots;
@@ -849,20 +840,24 @@ function renderLobby(host) {
   $("start").hidden = !hosting;
   $("start").textContent = { wolf: "Deal the roles", poker: "Deal the cards" }[game] ?? "Start game";
   $("start").disabled = state.players.length < need;
-  const count = `${state.players.length} of ${seats} seats taken.`;
+  const count = `${state.players.length} of ${seats} ${game === "ludo" ? "clans" : "seats"} taken.`;
   const start = state.players.length < need ? `You need at least ${need} players.` : hosting ? `You can start with ${need} or more.` : `Waiting for ${host} to start.`;
   const rule = {
-    tycoon: state.mode === "quick" ? " A quick game ends at the first bankruptcy." : " A classic game goes on until one player is left, or 90 minutes.",
-    ludo: state.mode === "quick" ? " Quick: two pawns each, one already out." : " Classic: four pawns each.",
+    tycoon: " Fifteen rounds, about half an hour. The richest traveller wins.",
     poker: " Everyone starts with 1,000 play chips.",
   }[game];
   $("lobby-hint").textContent = `${count} ${start}${rule ?? ""}`;
 }
 
-/** Candlewick Poker's lobby and results stand in its library. */
-function inLibrary(node) {
-  if (!node.style.getPropertyValue("--po-room")) node.style.setProperty("--po-room", `url("${pokerRoom()}")`);
+const backdrops = new WeakMap();
+/** Give a page the picture behind it, once. */
+function backdrop(node, name, src) {
+  if (backdrops.get(node) === src) return;
+  backdrops.set(node, src);
+  node.style.setProperty(name, `url("${src}")`);
 }
+/** Candlewick Poker's lobby and results stand in its library. */
+const inLibrary = (node) => backdrop(node, "--po-room", pokerRoom());
 
 const bubble = (id) => bubbles.has(id) && el("span", { class: "bubble", "aria-hidden": "true" }, bubbles.get(id).text);
 
@@ -870,6 +865,8 @@ function renderResults(host) {
   const hosting = state.host === state.you;
   const over = state.phase === "gameOver";
   $("results").classList.toggle("po", state.game === "poker");
+  $("results").classList.toggle("lu", state.game === "ludo");
+  $("results").classList.toggle("ty", state.game === "tycoon");
   $("res-more").replaceChildren();
   if (state.game === "tycoon") renderStandings();
   else if (state.game === "poker") renderPoker();
@@ -891,7 +888,7 @@ function renderStandings() {
       const li = el(
         "li",
         { class: `place-${Math.min(i + 1, 4)}`, "data-player": p.id },
-        pawn(p.color, p.buddy, 84),
+        suitcase(p.color, 84),
         el("b", { class: "p-name" }, `${p.name}${p.id === state.you ? " (you)" : ""}`),
         el("span", { class: "p-detail" }, detail),
         el("span", { class: "pillar who" }, el("strong", {}, `${total.toLocaleString("en-US")}K`), el("span", {}, ["1st", "2nd", "3rd"][i] ?? `${i + 1}th`)),
@@ -905,23 +902,29 @@ function renderStandings() {
 
 function renderLudo() {
   const result = ludoStandings(state);
+  backdrop($("results"), "--lu-sky", ludoSky(result.color));
   $("res-title").textContent = result.title;
   $("res-sub").textContent = result.sub;
   document.querySelector("#results .lamps").hidden = true;
   $("podium").replaceChildren(
-    ...result.rows.map(({ player: p, total, detail, share }, i) => {
+    ...result.rows.map(({ player: p, place, picture, color, total, detail }, i) => {
       const li = el(
         "li",
-        { class: `place-${Math.min(i + 1, 4)}`, "data-player": p.id },
-        ludoPawn(p.color, 85),
+        { class: `place-${i + 1}`, "data-player": p.id },
+        el("img", { class: "lu-winner", src: picture, alt: "" }),
+        el("span", { class: "tower" }, el("i", {}), place),
         el("b", { class: "p-name" }, `${p.name}${p.id === state.you ? " (you)" : ""}`),
+        el("strong", {}, total),
         el("span", { class: "p-detail" }, detail),
-        el("span", { class: "pillar who" }, el("strong", { class: "words" }, total), el("span", {}, ["1st", "2nd", "3rd"][i] ?? `${i + 1}th`)),
       );
-      li.style.setProperty("--share", String(share));
-      li.style.setProperty("--who", COLOURS[p.color] ?? COLOURS[0]);
+      li.style.setProperty("--who", color);
       return li;
     }),
+  );
+  $("res-more").replaceChildren(
+    el("button", { type: "button", class: "key pap", onclick: () => leave() }, "Back to the shelf"),
+    el("button", { type: "button", class: "key night", onclick: () => (ludo.replay(), render()) }, "Watch the victory"),
+    el("p", {}, "The rest are placed by how far they got."),
   );
 }
 

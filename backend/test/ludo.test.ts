@@ -111,5 +111,21 @@ test("the room: four seats, a colour each, and the host's choices", () => {
   assert.equal(snap.game, "ludo");
   assert.deepEqual(snap.players[0].pawns, [0, -1]);
   assert.throws(() => arcade.act(me.room, me.seat, "colour", 2), /already_started/);
+  assert.throws(() => arcade.act(me.room, me.seat, "bot", 2), /already_started/);
+  arcade.close();
+});
+
+test("the host gives one clan to the computer, and takes it back", () => {
+  const arcade = new Arcade(TIMINGS);
+  const host = arcade.create("Raka", 0, "ip", "ludo");
+  const dita = arcade.join(host.code, "Dita", 1);
+  const { room, seat } = arcade.enter(host.code, host.token);
+  arcade.act(room, seat, "bot", 3);
+  assert.deepEqual(room.seats.map((s) => [s.color, s.bot]), [[0, false], [1, false], [3, true]]);
+  assert.throws(() => arcade.act(room, seat, "bot", 1), /colour_taken/);
+  for (const bad of [-1, 4, 1.5, "2", null]) assert.throws(() => arcade.act(room, seat, "bot", bad), /bad_value/);
+  assert.throws(() => arcade.act(room, arcade.enter(host.code, dita.token).seat, "bot", 3), /host_only/);
+  arcade.act(room, seat, "bot", 3);
+  assert.equal(room.seats.length, 2);
   arcade.close();
 });

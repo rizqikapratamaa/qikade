@@ -5,10 +5,10 @@
  */
 import crypto from "node:crypto";
 import { LAMPS, Match, canBank, numberOf, score, twins, worth, type Card, type Held, type Player } from "./lamps.js";
-import { Ludo } from "./ludo.js";
+import { Ludo, SAFE, YARD, cellOf, type LudoNote } from "./ludo.js";
 import { Poker, type PokerNote } from "./poker.js";
 import { chooseThrow } from "./poker-plan.js";
-import { JAIL_FEE, MIN_BID, SPACES, Tycoon } from "./tycoon.js";
+import { BOARD, CARNIVAL, CITIES, REGIONS, RULES, SPACES, TOUR_ROUNDS, Tycoon, type Auction, type CardId, type TycoonNote } from "./tycoon.js";
 import { Wolf } from "./wolf.js";
 
 export type Game = Match | Tycoon | Ludo | Wolf | Poker;
@@ -50,7 +50,7 @@ export function think(table: Table): Move | null {
   const id = m.waitingFor;
   if (!id || !table.bots.has(id)) return null;
   if (m instanceof Poker) return { id, beats: showTime(m) / 1000 + 0.7 + chance(6) / 10, act: () => poker(m, id) };
-  if (m instanceof Ludo) return { id, beats: 0.9 + table.fresh.length * 0.6, act: () => m.auto() };
+  if (m instanceof Ludo) return { id, beats: ludoTime(m) / 1000 + 0.5 + chance(5) / 10, act: () => m.auto() };
   return { id, beats: 1 + Math.min(5, table.fresh.length * 0.55), act: () => lamps(m, id) };
 }
 
@@ -77,6 +77,30 @@ function poker(m: Poker, id: string) {
   const cards = chooseThrow(m);
   if (cards) m.throw(id, cards);
   else m.pass(id);
+}
+
+// ---------- Ludo: Shadow Village ----------
+
+/** How long the browsers take over each part of a move: ludo-fx.js plays them. */
+const SHOW_MS = { roll: 1450, six: 1250, square: 190, step: 170, leave: 1650, safe: 1520, capture: 3150, home: 2350, again: 1180, pass: 900, end: 280 };
+
+/** How long the table needs to show what was done last: one press of a player, so one roll or one move. */
+export function ludoTime(m: Ludo): number {
+  const cost = (n: LudoNote, next?: LudoNote) => {
+    if (n.kind === "roll") return SHOW_MS.roll + (n.die === 6 && !(next?.kind === "pass" && next.why === "sixes") ? SHOW_MS.six : 0);
+    if (n.kind === "move") {
+      if (n.from === YARD) return SHOW_MS.leave;
+      const color = m.players.find((p) => p.id === n.player)!.color;
+      return (n.to - n.from) * SHOW_MS.square + SHOW_MS.step + (n.to < 51 && SAFE.includes(cellOf(color, n.to)) ? SHOW_MS.safe : 0);
+    }
+    return n.kind === "capture" ? SHOW_MS.capture : n.kind === "home" ? SHOW_MS.home : n.kind === "pass" ? SHOW_MS.pass : 0;
+  };
+  const from = m.notes.findLastIndex((n) => n.kind === "roll" || n.kind === "move");
+  if (from < 0) return 0;
+  const last = m.notes.slice(from);
+  const moved = last[0].kind === "move";
+  const again = last.some((n) => n.kind === "capture" || n.kind === "home") || m.die === 6;
+  return last.reduce((sum, n, i) => sum + cost(n, last[i + 1]), 0) + (moved ? (again ? SHOW_MS.again : SHOW_MS.end) : 0);
 }
 
 // ---------- Seven Lamps ----------
@@ -152,86 +176,183 @@ function aim(m: Match, pick: NonNullable<Match["pick"]>, me: Player): { to: stri
   return { cards: [best(pick.cards, result).k] };
 }
 
-// ---------- World Tycoon ----------
+// ---------- World Tycoon: Grand Tour ----------
 
-const priceOf = (at: number) => (SPACES[at] as { price: number }).price;
-const groupOf = (at: number) => {
-  const s = SPACES[at];
-  return SPACES.flatMap((x, i) => (s.kind === "city" ? (x.kind === "city" && x.group === s.group ? [i] : []) : x.kind === s.kind ? [i] : []));
-};
-/** Whether this space is the last one `id` needs of its group. */
-const completes = (m: Tycoon, id: string, at: number) => groupOf(at).every((i) => i === at || m.deeds.get(i)?.owner === id);
-/** What a space is worth to `id`: more when it completes a set, or keeps somebody else from one. */
-function landValue(m: Tycoon, id: string, at: number): number {
-  const rival = m.players.some((p) => p.id !== id && !p.bankrupt && completes(m, p.id, at));
-  const some = groupOf(at).some((i) => i !== at && m.deeds.get(i)?.owner === id);
-  return priceOf(at) * (completes(m, id, at) ? 1.7 : rival ? 1.35 : some ? 1.2 : 1);
+/** How long the browsers take over each thing that happens: tycoon-fx.js plays them. */
+export const TOUR_MS = { round: 1800, roll: 1300, step: 180, move: 500, fly: 1500, card: 900, built: 1100, landmark: 1800, buy: 900, rent: 900, bust: 1500, short: 600, most: 9000 };
+
+/** How long the table needs to show what the last decision set in motion. The clock starts when it is done. */
+export function tourTime(m: Tycoon): number {
+  const cost = (n: TycoonNote) => {
+    switch (n.kind) {
+      case "round":
+        return n.now ? TOUR_MS.round : TOUR_MS.card;
+      case "move":
+        return TOUR_MS.move + TOUR_MS.step * Math.min(12, n.steps);
+      case "upgrade":
+        return n.level === 3 ? TOUR_MS.landmark : TOUR_MS.built;
+      case "roll":
+      case "fly":
+      case "card":
+      case "buy":
+      case "rent":
+      case "bust":
+        return TOUR_MS[n.kind];
+      case "won":
+        return TOUR_MS.buy;
+      case "trade":
+      case "festival":
+        return TOUR_MS.card;
+      case "bank":
+      case "toll":
+      case "fuel":
+      case "customs":
+      case "sell":
+      case "invest":
+      case "nobid":
+      case "played":
+      case "auction":
+        return TOUR_MS.short;
+      default:
+        return 0;
+    }
+  };
+  return Math.min(TOUR_MS.most, m.shown.reduce((sum, n) => sum + cost(n), 0));
 }
 
-function tycoon(m: Tycoon, { bots, fresh }: Table): Move | null {
-  const beats = 1.1 + Math.min(4.5, fresh.length * 0.8 + (fresh.some((n) => n.kind === "roll") ? 1.4 : 0));
-  if (m.auction) {
-    const a = m.auction;
-    const waiting = m.players.filter((p) => bots.has(p.id) && !p.bankrupt && p.id !== a.bidder && !a.passed.includes(p.id));
-    if (!waiting.length) return null;
-    const { id, cash } = one(waiting);
-    const next = a.bid ? a.bid + (a.bid < 200 ? 10 : 20) : Math.max(MIN_BID, Math.round(priceOf(a.space) * 0.04) * 10);
-    const top = Math.min(cash - 60, landValue(m, id, a.space) * (0.8 + chance(30) / 100));
-    return { id, beats: 1.3 + chance(12) / 10, act: () => (next <= top ? m.bid(id, next) : m.fold(id)) };
+/** What landing `steps` ahead is worth to `id`: money in and out, and what could be bought there. */
+function scoreStep(m: Tycoon, id: string, steps: number): number {
+  const p = m.player(id);
+  const to = (p.at + steps) % BOARD;
+  const space = SPACES[to];
+  let value = 0;
+  if (p.at + steps >= BOARD) value += RULES.salary * (m.now?.kind === "wind" ? RULES.wind : 1);
+  if (m.now?.kind === "fuel") value -= RULES.fuel * steps;
+  if (space.kind === "city") {
+    const d = m.deeds.get(to);
+    if (!d) value += m.priceNow(to, id) <= p.cash - 40 ? m.cityWorth(id, to) - m.priceNow(to, id) : -10;
+    else if (d.owner !== id) {
+      const rent = m.rent(to);
+      value -= rent * (d.shares.includes(id) ? 1 - RULES.share : 1) * (rent > p.cash ? 1.5 : 1);
+    } else value += m.has(id, CARNIVAL) ? RULES.carnival : 5;
+  } else if (space.kind === "airport") value += 45;
+  else if (space.kind === "festival") value += m.cities(id).length ? 60 : 0;
+  else if (space.kind === "customs") value -= p.cash * RULES.customs;
+  return value;
+}
+
+const CARD_VALUE: Record<CardId, number> = { freepass: 80, grant: 100, halfbuild: 80, firstclass: 75, craze: 60, handshake: 70 };
+/** What each computer player will go up to, decided once for each auction. */
+const limits = new WeakMap<Auction, Map<string, number>>();
+
+function bidding(m: Tycoon, a: Auction, bots: ReadonlySet<string>): Move | null {
+  const waiting = a.who.filter((id) => bots.has(id) && id !== a.bidder && !a.passed.includes(id));
+  if (!waiting.length) return null;
+  const id = one(waiting);
+  let mine = limits.get(a);
+  if (!mine) limits.set(a, (mine = new Map()));
+  let top = mine.get(id);
+  if (top === undefined) mine.set(id, (top = Math.min(m.player(id).cash - 20, m.cityWorth(id, a.space) * (0.72 + chance(30) / 100))));
+  const least = a.bidder ? a.bid + 10 : a.min;
+  const amount = Math.max(least, Math.min(Math.floor(top / 10) * 10, least + 10 * chance(3)));
+  return { id, beats: 0.9 + chance(12) / 10, act: () => (amount <= top ? m.bid(id, amount) : m.fold(id)) };
+}
+
+/** A city that opens a landmark, for money, or for a city the other one can use. */
+function idea(m: Tycoon, id: string) {
+  const mineIn = (region: number) => REGIONS[region].filter((at) => m.deeds.get(at)?.owner === id).length;
+  const wants = [...m.deeds].flatMap(([at, d]) => {
+    const { region } = SPACES[at] as { region: number };
+    return d.owner !== id && d.level < 2 && m.marks[region] === null && mineIn(region) === 1 ? [{ at, to: d.owner, region }] : [];
+  });
+  if (!wants.length) return null;
+  const { at, to, region } = one(wants);
+  const value = m.cityWorth(id, at);
+  const asked = m.cityWorth(to, at) * 1.12;
+  const cash = m.player(id).cash;
+  for (const x of m.cities(id)) {
+    const other = (SPACES[x] as { region: number }).region;
+    if (other === region || m.deeds.get(x)!.level || mineIn(other) !== 1) continue;
+    const extra = Math.ceil((asked - m.cityWorth(to, x)) / 10) * 10;
+    if (m.cityWorth(id, x) + extra <= value * 1.05 && cash - extra >= 100 && m.player(to).cash + extra >= 0) return { to, give: [x], get: [at], cash: extra };
   }
-  const id = m.waitingFor;
-  if (!id || !bots.has(id)) return null;
+  const price = Math.ceil(asked / 10) * 10;
+  return price <= value * 1.05 && cash - price >= 100 ? { to, give: [], get: [at], cash: price } : null;
+}
+
+function tycoon(m: Tycoon, { bots }: Table): Move | null {
+  // Offers and shares wait for nobody's turn, so they come first.
+  const offered = m.trades.find((t) => bots.has(t.to));
+  if (offered) return { id: offered.to, beats: 1.6, act: () => m.answer(offered.to, { id: offered.id, yes: m.judge(offered) >= 0 }) };
+  const s = m.share;
+  const asked = s?.who.find((id) => bots.has(id) && !s.yes.includes(id) && !s.no.includes(id));
+  if (s && asked) {
+    const yes = m.player(asked).cash - m.shareCost(s.space, asked) >= 120 && chance(100) < 25 + (TOUR_ROUNDS - m.round) * 4;
+    return { id: asked, beats: 0.7, act: () => m.invest(asked, yes) };
+  }
+  if (m.auction) return bidding(m, m.auction, bots);
+  const a = m.ask;
+  if (!a || !("player" in a) || !bots.has(a.player)) return null;
+  const id = a.player;
   const me = m.player(id);
-  const move = (act: () => void): Move => ({ id, beats, act });
-  if (m.offer) {
-    const o = m.offer;
-    const gain = o.give.reduce((s, at) => s + landValue(m, id, at), 0) + o.cash;
-    const loss = o.get.reduce((s, at) => s + Math.max(landValue(m, id, at), landValue(m, o.from, at)) * 1.15, 0);
-    return move(() => m.answer(id, gain >= loss));
-  }
-  switch (m.stage) {
+  const move = (act: () => void, think = 0.8): Move => ({ id, beats: tourTime(m) / 1000 + think + chance(4) / 10, act });
+  const scores = (steps: readonly number[]) => best(steps, (x) => scoreStep(m, id, x));
+  switch (a.kind) {
+    case "bonus": {
+      const value = (i: number) => CARD_VALUE[a.cards[i]] + chance(40);
+      return move(() => m.bonus(id, value(0) >= value(1) ? 0 : 1), 1.2);
+    }
+    case "first": {
+      const steps = scores([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+      return move(() => m.first(id, scoreStep(m, id, steps) > 90 || m.round >= 13 ? steps : 0));
+    }
     case "roll": {
-      // Late in the game a cell is a safe place to be.
-      const free = SPACES.filter((s, at) => "price" in s && !m.deeds.has(at)).length;
-      return move(() => (me.jail && me.cash >= JAIL_FEE + 200 && free > 8 ? (m.payJail(id), m.roll(id)) : m.roll(id)));
+      // Sometimes it makes an offer first: at most one a turn.
+      const since = m.notes.slice(m.notes.findLastIndex((n) => n.kind === "turn"));
+      const offer = m.turns % 2 === 0 && !since.some((n) => n.kind === "offer") ? idea(m, id) : null;
+      return move(() => (offer ? m.offer(id, offer) : m.roll(id)), 0.6);
     }
-    case "buy": {
-      const left = me.cash - priceOf(me.at);
-      return move(() => (left >= (landValue(m, id, me.at) > priceOf(me.at) ? 20 : 120) ? m.buy(id) : m.pass(id)));
+    case "reroll": {
+      const [x, y] = m.dice!;
+      return move(() => m.reroll(id, Math.max(...[x, y, x + y].map((n) => scoreStep(m, id, n))) < 20));
     }
-    case "end": {
-      const mine = [...m.deeds].filter(([, d]) => d.owner === id).map(([at]) => at);
-      const building = mine.filter((at) => !m.cannotBuild(id, at) && me.cash - (SPACES[at] as { house: number }).house >= 200);
-      if (building.length) return { ...move(() => m.build(id, best(building, priceOf))), beats: 1.2 };
-      const back = mine.find((at) => m.deeds.get(at)!.mortgaged && me.cash - priceOf(at) >= 350);
-      if (back !== undefined) return { ...move(() => m.redeem(id, back)), beats: 1.2 };
-      const deal = wanted(m, id);
-      return move(() => (deal ? m.trade(id, deal) : m.end(id)));
+    case "die": {
+      const steps = best(a.options, (x) => scoreStep(m, id, x) + chance(50) - 25);
+      return move(() => m.choose(id, steps), 0.9);
+    }
+    case "buy":
+      return move(() => m.buy(id, me.cash - a.cost >= (m.cityWorth(id, a.space) > a.cost * 1.5 ? 0 : 60)), 1);
+    case "free":
+      return move(() => m.freeStay(id, a.rent >= 90 || m.round >= 13));
+    case "sell": {
+      const own = m.cities(id);
+      const built = own.filter((at) => m.deeds.get(at)!.level);
+      const at = best(built.length ? built : own, (x) => -(SPACES[x] as { price: number }).price * (1 + m.deeds.get(x)!.level));
+      return move(() => m.sell(id, at));
+    }
+    case "fly": {
+      const value = (at: number) => (m.deeds.has(at) ? 0 : m.cityWorth(id, at) - m.priceNow(at, id));
+      const open = CITIES.filter((at) => at !== me.at && !m.deeds.has(at) && m.priceNow(at, id) <= me.cash - RULES.fly - 40);
+      const to = open.length ? best(open, value) : -1;
+      return move(() => m.fly(id, to >= 0 && value(to) > RULES.fly ? to : -1), 1);
+    }
+    case "festival":
+      return move(() => m.festival(id, best(m.cities(id), (at) => m.rent(at, m.next))));
+    case "upgrade": {
+      const spare = m.round >= TOUR_ROUNDS - 1 ? 0 : 90 + chance(80);
+      const open = m.builds(id).filter((at) => me.cash - m.upCost(at, id) >= spare);
+      const gain = (at: number) => {
+        const { price, region } = SPACES[at] as { price: number; region: number };
+        const { level } = m.deeds.get(at)!;
+        const event = m.next?.region !== region ? 0 : m.next.kind === "boom" ? 0.5 : -0.3;
+        return (price * (RULES.rent[level + 1] - RULES.rent[level])) / m.upCost(at, id) + (level === 2 ? 0.4 : 0) + event;
+      };
+      const at = open.length ? best(open, gain) : -1;
+      return move(() => m.upgrade(id, at), 1);
     }
     default:
-      return move(() => m.auto()); // in debt: sell what is needed, or give up
+      return null;
   }
-}
-
-/**
- * Now and then: money for a city of a colour we have begun, the one that completes it first. The offer grows
- * with what we have, or a full board with every colour split would go on for ever: Start pays more than rent.
- */
-function wanted(m: Tycoon, id: string) {
-  const turn = m.notes.slice(m.notes.findLastIndex((n) => n.kind === "roll"));
-  if (turn.some((n) => n.kind === "offer") || chance(3)) return null;
-  const { cash: have } = m.player(id);
-  const spare = have - 150;
-  const rich = Math.max(0, have - 1200) / 1000;
-  const offers = [...m.deeds].flatMap(([at, d]) => {
-    if (d.owner === id || SPACES[at].kind !== "city" || groupOf(at).some((i) => m.deeds.get(i)?.level)) return [];
-    const last = completes(m, id, at);
-    if (!last && (!rich || !groupOf(at).some((i) => m.deeds.get(i)?.owner === id))) return [];
-    const cash = Math.round((priceOf(at) * ((last ? 2 : 1.6) + Math.min(3, rich))) / 10) * 10;
-    return cash <= spare ? [{ last, deal: { to: d.owner, give: [], get: [at], cash } }] : [];
-  });
-  const first = offers.filter((o) => o.last);
-  return offers.length ? one(first.length ? first : offers).deal : null;
 }
 
 // ---------- Wolf Moon ----------
