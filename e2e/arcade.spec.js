@@ -69,6 +69,12 @@ test("two guests meet by invite code, chat and play a round", async ({ browser }
   await friend.page.reload();
   await expect(friend.page.locator("#res-wait")).toContainText("Waiting for Raka");
 
+  // With only two at the table, leaving ends the game, and the question says so.
+  await friend.page.locator("#leave").click();
+  const ask = friend.page.getByRole("dialog", { name: "Leave the table?" });
+  await expect(ask).toContainText("This ends the game");
+  await ask.getByRole("button", { name: "Stay" }).click();
+
   expect([...host.errors, ...friend.errors]).toEqual([]);
   await host.context.close();
   await friend.context.close();
@@ -207,6 +213,11 @@ test("every game can be started alone against the computer", async ({ browser })
     await page.locator("#start").click();
     await expect(page.locator(table)).toBeVisible();
     await expect(page.locator("#lobby")).toBeHidden();
+    // Alone against the computer, leaving ends it: the question says so.
+    await page.locator("#leave").click();
+    const ask = page.getByRole("dialog", { name: "Leave the table?" });
+    await expect(ask).toContainText("computer players don’t play on alone");
+    await ask.getByRole("button", { name: "Stay" }).click();
     await leave(me);
     expect(errors, game).toEqual([]);
   }

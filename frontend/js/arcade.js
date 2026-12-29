@@ -433,11 +433,20 @@ async function leave() {
 
 const midGame = () => !!state && !["lobby", "gameOver"].includes(state.phase);
 
+/** What leaving costs, said as it is: often the game goes on, but not always. */
+function leaveCost() {
+  if (!midGame()) return "You give up your seat.";
+  const seated = state.players.filter((p) => !p.gone);
+  const others = seated.filter((p) => !p.bot && p.id !== state.you);
+  if (!others.length) return seated.some((p) => p.bot) ? "The game ends: computer players don’t play on alone." : "The game ends and the room closes.";
+  return seated.length > 2 ? "The game goes on without you, and you can’t join it again." : "This ends the game, and you can’t join it again.";
+}
+
 function askLeave() {
   const d = sheet(
     { class: "sheet leave", "aria-label": "Leave the table?" },
     el("h2", {}, "Leave the table?"),
-    el("p", {}, midGame() ? "The game goes on without you, and you can’t join it again." : "You give up your seat."),
+    el("p", {}, leaveCost()),
     el("div", { class: "acts" }, btn("Stay", () => d.close(), { cls: "pri", autofocus: true }), btn("Leave", () => (d.close(), leave()))),
   );
 }
