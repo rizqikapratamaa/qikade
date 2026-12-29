@@ -25,8 +25,9 @@ rules that can be read in the game.
 `/` stays the library for users so that the player's way back and the installed web app's start URL
 do not change. Guests see no tabs: there is one section they can open.
 
-**The home page must show nothing from the shelf.** It calls no API. Its cartridges are invented
-titles, as on the sign-in page.
+**The home page must show nothing from the shelf.** Its cartridges are invented titles, as on the
+sign-in page. It calls no API, with one exception: a device that remembers an arcade seat asks whether
+that seat still exists, to offer the way back (ADR-0034).
 
 **`data-member` is presentation only.** For a valid session the server adds `data-member` to `<body>`
 of `/arcade`, so that the page can show tabs without asking `/api/auth/me` (which answers a guest with
@@ -84,3 +85,5 @@ No new dependency, no third-party origin, and no change to the CSP.
 - 2026-12-26: "How to play" also covers World Tycoon (ADR-0029). The home page is unchanged.
 - 2026-12-26: the shelf has four boxes and "How to play" covers Ludo and Wolf Moon. The home page is unchanged.
 - 2026-12-28: the Seven Lamps rules have eight steps and the practice deck goes up to 13 (ADR-0033); on a phone they have a title row above the picture. The home page and the box show the new cards. The "front door" browser test runs now and passes in all three browser projects.
+- 2026-12-29: the home page and the shelf offer the way back to an arcade table (ADR-0034).
+- 2026-12-29: the shelf has five boxes and wraps below 1481 px; "How to play" covers Candlewick Poker (ADR-0035), and the game dialog has "Play vs computer" (ADR-0036).

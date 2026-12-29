@@ -79,3 +79,5 @@ follow them across devices and a "resume where I left off" that needs no action.
 - 2026-11-30 (frontend revamp): the HUD has one-tap save-state and load-state buttons for the current cloud slot. The slot is remembered per device (`state.slot`, ADR-0023). The endpoints and semantics are unchanged.
 - 2026-12-24: thumbnails are shrunk before upload (a full-size canvas was often over the limit and skipped) and an old picture is cleared when there is no new one.
 - 2026-12-24 (shelf and shell): saving goes to the next empty slot instead of a remembered one (`state.slot` is gone), every change has Undo, leaving saves your place, and Continue replaces "Resume last session". Setting EmulatorJS' own slot (`save-state-slot`) was removed with the slot select. Endpoints and ETag rules are unchanged.
+- 2026-12-29: `auto` is also written when the page is hidden (ADR-0034), with the newest picture the page
+  already has; if it has none, the old picture is kept rather than blanked.

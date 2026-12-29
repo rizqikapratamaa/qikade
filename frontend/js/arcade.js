@@ -1,10 +1,11 @@
 // The arcade page (ADR-0027): join or create a room, then draw what the server says is on the table.
 // This module decides nothing about the game. Names and chat text only ever reach the DOM as text.
-// Each game draws its own table (lamps.js, tycoon.js, ludo.js, wolf.js).
+// Each game draws its own table (lamps.js, tycoon.js, ludo.js, wolf.js, poker.js).
 
 import { el, getJson, logout, request } from "./api.js";
 import { buddy, cardNode, gameBox } from "./arcade-art.js";
 import { BUDDIES, cleanCode, parseEvents, showCode } from "./arcade-cards.js";
+import { createBackGuard } from "./back-guard.js";
 import { clear, sparks } from "./fx.js";
 import { duck, music, sfx } from "./game-audio.js";
 import { openRules } from "./how-to-play.js";
@@ -12,13 +13,17 @@ import { createLamps, litSeven } from "./lamps.js";
 import { wireLoginLinks } from "./login-form.js";
 import { createLudo, ludoBoard, ludoBox, ludoLine, ludoStandings } from "./ludo.js";
 import { COLOURS, COLOUR_NAMES, ludoPawn } from "./ludo-board.js";
+import { createPoker, pokerBox, pokerResults, pokerRoom } from "./poker.js";
+import { wizard } from "./poker-art.js";
 import * as settings from "./settings.js";
 import { follow, toast } from "./toast.js";
 import { celebrate, createTycoon, standings } from "./tycoon.js";
 import { PLAYER_COLORS } from "./tycoon-board.js";
 import { board3d, pawn, tycoonBox } from "./tycoon-view.js";
-import { sheet } from "./ui.js";
+import { createTyping, typingLine } from "./typing.js";
+import { btn, sheet } from "./ui.js";
 import { createVoice } from "./voice.js";
+import { dropSeat, findSeat, keepSeat } from "./way-back.js";
 import { createWolf, mixLine, wolfBox } from "./wolf.js";
 import "./zoom-guard.js";
 
@@ -34,6 +39,7 @@ let stream = null; // AbortController of the live connection
 let deadline = 0;
 let ticking = 0;
 let unread = 0;
+let lastChat = 0; // the newest message in the log, so a new connection adds only what is new
 const bubbles = new Map(); // seat id -> { text, timer }
 
 const ERRORS = {
@@ -54,6 +60,8 @@ const ERRORS = {
   need_players: "There are not enough players yet.",
   twice_in_a_row: "You guarded them last night. Pick someone else.",
   night_quiet: "The village is asleep. Talk when day breaks.",
+  bad_throw: "Those cards do not go together.",
+  too_low: "That does not beat the pile.",
 };
 const explain = (status, code) => ERRORS[code] || (status === 429 ? "Too many tries. Wait a minute." : "That did not work. Try again.");
 
@@ -77,29 +85,36 @@ const GAMES = {
     title: "Seven Lamps",
     lead: "Draw or bank. A repeated number loses the round.",
     about: "Push your luck: draw for more points, but never the same number twice.",
-    chips: ["2 to 8 players", "Table chat"],
+    chips: ["2 to 8 players", "vs computer", "Table chat"],
     box: gameBox,
   },
   tycoon: {
     title: "World Tycoon",
     lead: "Buy cities, build on them, and be the last one with money.",
     about: "Buy cities, build houses and hotels on a 3D board, and be the last one with money.",
-    chips: ["2 to 6 players", "3D board", "Table chat"],
+    chips: ["2 to 6 players", "vs computer", "3D board", "Table chat"],
     box: tycoonBox,
   },
   ludo: {
     title: "Ludo",
     lead: "Roll a six to get out, and race your pawns home.",
     about: "Roll a six to get out, race round the board, and send your friends back home on the way.",
-    chips: ["2 to 4 players", "3D board", "Table chat"],
+    chips: ["2 to 4 players", "vs computer", "3D board", "Table chat"],
     box: ludoBox,
   },
   wolf: {
     title: "Wolf Moon",
     lead: "Find the wolves before they outnumber the village.",
     about: "Hidden roles. By day the village votes a suspect out; by night the wolves take one player.",
-    chips: ["5 to 12 players", "Village chat"],
+    chips: ["5 to 12 players", "vs computer", "Village chat"],
     box: wolfBox,
+  },
+  poker: {
+    title: "Candlewick Poker",
+    lead: "Beat the throw on the table, and be the first with no cards left.",
+    about: "Capsa banting at midnight: thirteen cards each, throw poker hands, and empty your hand first. Play chips only.",
+    chips: ["2 to 4 players", "vs computer", "Table chat"],
+    box: pokerBox,
   },
 };
 let selected = "lamps";
@@ -159,7 +174,7 @@ function openGame(code = "") {
   const invited = cleanCode(code).length === 6;
   $("game-title").textContent = invited ? "Join a room" : g.title;
   $("game-lead").textContent = invited ? "Your friend’s room has the game ready." : g.lead;
-  $("game-rules").hidden = invited;
+  $("game-rules").hidden = $("solo").hidden = invited;
   $("game-box").replaceChildren(g.box());
   $("nick").value = settings.get("arcade.name");
   $("code").value = showCode(code);
@@ -184,7 +199,8 @@ $("shelf-rules").addEventListener("click", () => rules(() => openGame(), "Play n
 $("game-rules").addEventListener("click", () => rules(() => {}, "Play now"));
 $("rules-btn").addEventListener("click", () => rules(() => {}, "Back to the table", state?.game));
 
-async function enter(url) {
+/** @param {boolean} [solo]  with computer players in the other seats */
+async function enter(url, solo = false) {
   const name = $("nick").value.trim();
   if (!name) {
     $("join-error").textContent = ERRORS.bad_name;
@@ -196,7 +212,7 @@ async function enter(url) {
   $("join-error").textContent = "";
   try {
     const json = { name, buddy: chosen };
-    if (url.endsWith("/rooms")) json.game = selected;
+    if (url.endsWith("/rooms")) Object.assign(json, { game: selected, solo });
     const res = await request(url, { method: "POST", json, redirectOn401: false });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return void ($("join-error").textContent = explain(res.status, body.error));
@@ -218,6 +234,7 @@ $("join-form").addEventListener("submit", (e) => {
   enter(`/api/arcade/rooms/${code}/join`);
 });
 $("create").addEventListener("click", () => enter("/api/arcade/rooms"));
+$("solo").addEventListener("click", () => enter("/api/arcade/rooms", true));
 
 // A signed-in visitor gets the account button the shelf has, with the little it needs here.
 if (member) {
@@ -247,23 +264,31 @@ function remember(value) {
 function sit(value) {
   seat = value;
   remember(value);
+  keepSeat(value);
   if (game.open) game.close();
-  history.replaceState(null, "", "/arcade");
+  history.replaceState(history.state, "", "/arcade");
   $("chat-log").replaceChildren();
+  lastChat = 0;
+  guard.hold();
   connect();
 }
 
-/** Back to the front of the arcade. */
-function stand(message = "") {
+/** Back to the front of the arcade. `keep`: the seat lives on elsewhere, so this device still knows it. */
+function stand(message = "", { keep = false } = {}) {
   stream?.abort();
   stream = null;
+  if (!keep) dropSeat(seat);
   seat = state = null;
   remember(null);
+  guard.release();
+  document.querySelector("dialog.leave")?.close();
   bubbles.clear();
+  typing.reset();
   lamps.reset();
   tycoon.reset();
   ludo.reset();
   wolf.reset();
+  poker.reset();
   chatAs(PLAIN_CHAT);
   clear();
   music(null);
@@ -322,12 +347,20 @@ function receive(event) {
     const first = !state;
     const before = state;
     state = event;
+    // Keep the table's idea of us right: we may have gone or come back while the line was being set up.
+    const me = state.players.find((p) => p.id === state.you);
+    if (me && me.away !== document.hidden) tellAway(document.hidden);
     setDeadline(event.msLeft);
+    // A new audience (Wolf Moon's night) starts afresh; nobody writes from a page they left.
+    typing.keep(before && before.talk !== state.talk ? [] : state.players.filter((p) => !p.away).map((p) => p.id));
     if (voice.room(state)) toast(MIC_CLOSED[state.talk ?? "quiet"]);
     if (state.phase === "lobby" && before && before.phase !== "lobby") clear(); // a new game: a clear table
     if (state.game === "lamps") {
       if (state.phase === "lobby") lamps.reset();
       else lamps.show(state); // before the view is chosen: the table stays until its last card has landed
+    } else if (state.game === "poker") {
+      if (state.phase === "lobby") poker.reset(true);
+      else poker.show(state); // the same: the last bill is counted out before the results
     }
     render();
     const won = before?.phase === "playing" && state.phase === "gameOver";
@@ -354,11 +387,13 @@ function receive(event) {
   } else if (event.type === "voice") {
     voice.hear(event.from, event.audio);
   } else if (event.type === "history") {
-    $("chat-log").replaceChildren();
-    for (const m of event.messages) addMessage(m);
+    for (const m of event.messages) if (m.id > lastChat) addMessage(m);
+  } else if (event.type === "typing") {
+    typing.hear(event.from, event.on);
   } else if (event.type === "chat") {
-    addMessage(event.message);
     const from = event.message.from;
+    typing.hear(from, false);
+    addMessage(event.message);
     if (from !== state?.you) {
       sfx.chat();
       if (!chatVisible()) setUnread(unread + 1);
@@ -367,7 +402,7 @@ function receive(event) {
       render();
     }
   } else if (event.type === "replaced") {
-    stand("This seat was opened in another tab.");
+    stand("This seat was opened in another tab.", { keep: true });
   }
 }
 
@@ -387,17 +422,54 @@ async function send(kind, body) {
 }
 const act = (type, value) => send("action", value === undefined ? { type } : { type, value });
 
-$("leave").addEventListener("click", async () => {
+// ---------- leaving, and not leaving by accident (ADR-0034) ----------
+
+async function leave() {
   stream?.abort();
   stream = null; // or the live loop would take the abort for a lost connection and come back
   await act("leave");
   stand();
+}
+
+const midGame = () => !!state && !["lobby", "gameOver"].includes(state.phase);
+
+function askLeave() {
+  const d = sheet(
+    { class: "sheet leave", "aria-label": "Leave the table?" },
+    el("h2", {}, "Leave the table?"),
+    el("p", {}, midGame() ? "The game goes on without you, and you can’t join it again." : "You give up your seat."),
+    el("div", { class: "acts" }, btn("Stay", () => d.close(), { cls: "pri", autofocus: true }), btn("Leave", () => (d.close(), leave()))),
+  );
+}
+
+/** Back closes what lies on top; at the table itself it asks first. */
+const guard = createBackGuard(() => {
+  if (!seat) return;
+  const open = document.querySelector("dialog[open]");
+  if (open) return void open.close();
+  if (chat.classList.contains("is-open")) return openChat(false);
+  askLeave();
 });
+
+$("leave").addEventListener("click", () => (midGame() ? askLeave() : leave()));
+
+/** The others see "Away"; the seat stays. keepalive: the page may be frozen right after this. */
+function tellAway(value) {
+  if (!seat) return;
+  request(`/api/arcade/rooms/${seat.code}/action`, { method: "POST", json: { type: "away", value }, headers: { "x-arcade-token": seat.token }, keepalive: true, redirectOn401: false }).catch(() => {});
+}
+document.addEventListener("visibilitychange", () => {
+  if (!seat || !stream) return;
+  if (document.visibilityState === "hidden") tellAway(true);
+  else connect(); // a phone may have cut the line in the background without a word
+});
+addEventListener("pageshow", (e) => e.persisted && seat && connect()); // back from the browser's cache
 $("start").addEventListener("click", () => act("start"));
 $("next").addEventListener("click", () => act(state.phase === "gameOver" ? "again" : "next"));
 const lamps = createLamps({ act, bubble: (id) => bubble(id), log: (text, bad) => addEvent(text, bad), done: () => roundOver() });
 const tycoon = createTycoon({ act, bubble: (id) => bubble(id) });
 const ludo = createLudo({ act, bubble: (id) => bubble(id) });
+const poker = createPoker({ act, bubble: (id) => bubble(id), log: (text, bad) => addEvent(text, bad), done: () => (render(), celebrate()) });
 const wolf = createWolf({ act, bubble: (id) => bubble(id), log: (text, bad) => addEvent(text, bad), chatAs: (mode) => chatAs(mode) });
 
 let ludoSeq = 0;
@@ -423,11 +495,22 @@ function choices(game) {
       ? [["special", "seer", "Seer"], ["special", "guard", "Guard"], ["special", "hunter", "Hunter"]]
       : game === "lamps"
         ? [100, 200, 300].map((n) => ["target", n, String(n)])
-        : [["mode", "classic", "Classic"], ["mode", "quick", "Quick"]];
-  $("target-label").textContent = { wolf: "Special roles", lamps: "Play to" }[game] ?? "How long";
+        : game === "poker"
+          ? [5, 10, 20].map((n) => ["price", n, String(n)])
+          : [["mode", "classic", "Classic"], ["mode", "quick", "Quick"]];
+  $("target-label").textContent = { wolf: "Special roles", lamps: "Play to", poker: "Chips per card left" }[game] ?? "How long";
+  $("target-more").replaceChildren(
+    ...(game === "poker" ? [["Rounds", [5, 10, 15].map((n) => ["rounds", n, String(n)])], ["Bombs beat Twos", [["bombs", true, "Yes"], ["bombs", false, "No"]]]] : []).map(([label, options]) =>
+      el("div", { class: "target" }, el("span", {}, label), el("div", { class: "targets", role: "radiogroup", "aria-label": label }, options.map(([type, value, text]) => el("button", { type: "button", role: "radio", "data-type": type, "data-value": String(value), onclick: () => act(type, value) }, text)))),
+    ),
+  );
   holder.setAttribute("role", many ? "group" : "radiogroup");
   holder.replaceChildren(...list.map(([type, value, label]) => el("button", { type: "button", ...(!many && { role: "radio" }), "data-value": value, onclick: () => act(type, value) }, label)));
 }
+
+const botCount = () => state.players.filter((p) => p.bot).length;
+$("bots-less").addEventListener("click", () => act("bots", botCount() - 1));
+$("bots-more").addEventListener("click", () => act("bots", botCount() + 1));
 
 // ---------- voice (ADR-0032) ----------
 
@@ -462,6 +545,7 @@ function drawVoice() {
   const names = voice.talking.map((id) => state?.players.find((p) => p.id === id)?.name).filter(Boolean);
   $("talking").hidden = !names.length;
   $("talking").textContent = names.length ? `${names.join(", ")} ${names.length === 1 ? "is" : "are"} talking` : "";
+  poker.talk(voice.talking);
   duck(voice.mic === "on" || names.length > 0);
 }
 
@@ -569,7 +653,42 @@ function addLine(node) {
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
 
+/** The faces of those who are writing, one over the other, beside a bubble of three dots (ADR-0037). */
+const FACES_SHOWN = 3;
+function drawTyping(ids) {
+  const box = $("typing");
+  const people = ids.map((id) => state?.players.find((p) => p.id === id)).filter(Boolean);
+  const log = $("chat-log");
+  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+  box.hidden = !people.length;
+  if (people.length) {
+    const more = people.length - FACES_SHOWN;
+    if (!box.childElementCount) {
+      box.append(el("span", { class: "sr-only" }), el("span", { class: "faces", "aria-hidden": "true" }), el("span", { class: "dots", "aria-hidden": "true" }, el("i"), el("i"), el("i")));
+    }
+    const [line, faces] = box.children; // the dots stay as they are, so that their wave does not start over
+    line.textContent = typingLine(people.map((p) => p.name));
+    const shown = people.slice(0, FACES_SHOWN);
+    for (const face of [...faces.children]) if (!shown.some((p) => p.id === face.dataset.id)) face.remove();
+    shown.forEach((p, i) => {
+      if (faces.children[i]?.dataset.id !== p.id) faces.insertBefore(el("span", { class: "face", "data-id": p.id }, buddy(p.buddy)), faces.children[i] ?? null);
+    });
+    if (more > 0) faces.append(el("span", { class: "face more", "data-id": "more" }, `+${more}`));
+  } else box.replaceChildren();
+  if (atEnd) log.scrollTop = log.scrollHeight; // the row takes its place from the log
+}
+const typing = createTyping({
+  tell: (on) => {
+    if (!seat) return;
+    // Not worth a word when it fails: the next letter tries again.
+    request(`/api/arcade/rooms/${seat.code}/typing`, { method: "POST", json: { on }, headers: { "x-arcade-token": seat.token }, redirectOn401: false }).catch(() => {});
+  },
+  changed: drawTyping,
+});
+$("chat-text").addEventListener("input", (e) => typing.wrote(e.target.value));
+
 function addMessage(m) {
+  lastChat = m.id;
   const color = (BUDDIES[m.buddy] ?? BUDDIES[0]).color;
   const name = el("b", {}, m.name);
   name.style.color = `color-mix(in srgb, ${color} 70%, var(--c-text))`; // readable in both themes
@@ -598,14 +717,15 @@ $("chat-form").addEventListener("submit", async (e) => {
   const input = $("chat-text");
   const text = input.value;
   input.value = "";
+  typing.sent();
   if (!(await say(text)) && !input.value) input.value = text;
 });
 $("quick").append(...["Nice!", "Risky…", "GG"].map((t) => el("button", { type: "button", onclick: () => say(t) }, t)));
 
 // ---------- views ----------
 
-const views = ["home", "lobby", "table", "ty-table", "lu-table", "wf-table", "results"]; // "home" is the shelf
-const TABLES = { lamps: "table", tycoon: "ty-table", ludo: "lu-table", wolf: "wf-table" };
+const views = ["home", "lobby", "table", "ty-table", "lu-table", "wf-table", "po-table", "results"]; // "home" is the shelf
+const TABLES = { lamps: "table", tycoon: "ty-table", ludo: "lu-table", wolf: "wf-table", poker: "po-table" };
 
 /** The tune for where we are. Wolf Moon's changes with the time of day. */
 const theme = () => (state.game === "wolf" ? wolf.theme() : state.game);
@@ -614,6 +734,8 @@ function viewFor() {
   if (!state) return "home";
   if (state.phase === "lobby") return "lobby";
   if (state.game === "wolf") return "wf-table"; // its own phases, and its own ending
+  // Poker counts a round out on the table itself; only the end of the game has a page.
+  if (state.game === "poker") return state.phase !== "gameOver" || poker.busy() ? "po-table" : "results";
   return state.phase === "playing" || (state.game === "lamps" && lamps.busy()) ? TABLES[state.game] : "results";
 }
 
@@ -633,14 +755,16 @@ function render() {
     "Room ",
     el("b", {}, showCode(state.code)),
     state.round ? `, round ${state.round}` : "",
+    state.game === "poker" && state.round ? el("span", { class: "long" }, ` of ${state.rounds}`) : "",
     state.game === "lamps" ? "" : el("span", { class: "long" }, `, ${GAMES[state.game].title}`),
-    el("span", { class: "long" }, state.round ? `, first to ${state.target}` : ""),
+    el("span", { class: "long" }, state.game === "lamps" && state.round ? `, first to ${state.target}` : ""),
   );
   if (view === "lobby") renderLobby(host);
   else if (view === "table") lamps.redraw();
   else if (view === "ty-table") tycoon.redraw();
   else if (view === "lu-table") ludo.redraw();
   else if (view === "wf-table") wolf.redraw();
+  else if (view === "po-table") poker.redraw();
   else renderResults(host);
 }
 
@@ -653,13 +777,13 @@ function preview(game) {
   return previews[game];
 }
 
-const SEATS = { lamps: 8, tycoon: 6, ludo: 4, wolf: 12 };
+const SEATS = { lamps: 8, tycoon: 6, ludo: 4, wolf: 12, poker: 4 };
 
 /** One chair in the lobby. `p` is who sits there, if anyone. */
 function chair(i, p) {
   const { game } = state;
-  const note = !p ? "send the code" : !p.connected ? "Connecting" : p.id === state.host ? "Host" : "At the table";
-  const face = !p ? "+" : game === "tycoon" ? pawn(i, p.buddy, 54) : game === "ludo" ? ludoPawn(i, 56) : buddy(p.buddy, p.id === state.you ? "happy" : "calm");
+  const note = !p ? "send the code" : p.bot ? "Computer" : !p.connected ? (p.away ? "Away" : "Connecting") : p.id === state.host ? "Host" : "At the table";
+  const face = !p ? "+" : game === "tycoon" ? pawn(i, p.buddy, 54) : game === "ludo" ? ludoPawn(i, 56) : game === "poker" ? wizard(p.buddy, p.id === state.you ? "happy" : "calm") : buddy(p.buddy, p.id === state.you ? "happy" : "calm");
   // Ludo: the seats are the four colours, and an empty one can be taken.
   const colour = game === "ludo" && !p && el("button", { type: "button", class: "lu-sit", onclick: () => act("colour", i) }, "Sit here");
   return el(
@@ -680,10 +804,12 @@ function renderLobby(host) {
   $("lobby").classList.toggle("ty", boarded);
   $("lobby").classList.toggle("lu", game === "ludo");
   $("lobby").classList.toggle("wf", game === "wolf");
+  $("lobby").classList.toggle("po", game === "poker");
+  if (game === "poker") inLibrary($("lobby"));
   $("lobby-code").textContent = showCode(state.code);
   drawVoiceChoice(host);
   // You sit at the bottom of a round table; the others follow clockwise. At a board, seats are fixed.
-  const mine = game === "lamps" || game === "wolf" ? state.players.findIndex((p) => p.id === state.you) : 0;
+  const mine = !boarded ? state.players.findIndex((p) => p.id === state.you) : 0;
   const around = game === "ludo" ? [0, 1, 2, 3].map((c) => state.players.find((p) => p.color === c)) : [...state.players.slice(mine), ...state.players.slice(0, mine)];
   $("lobby-seats").replaceChildren(...Array.from({ length: seats }, (_, i) => chair(i, around[i])));
   if (game === "tycoon") preview(game).seats(state.players.map((p, i) => ({ id: p.id, color: i, buddy: p.buddy, at: 0 })));
@@ -692,25 +818,41 @@ function renderLobby(host) {
     preview(game).place(state.players.map((p) => ({ ...p, pawns: out })));
   }
   choices(game);
-  const picked = String(boarded ? state.mode : state.target);
+  const picked = String(boarded ? state.mode : game === "poker" ? state.price : state.target);
   [...$("targets").children].forEach((b) => {
     if (game === "wolf") b.setAttribute("aria-pressed", String(state.specials[b.dataset.value]));
     else b.setAttribute("aria-checked", String(b.dataset.value === picked));
     b.disabled = !hosting;
   });
+  for (const b of $("target-more").querySelectorAll("button")) {
+    b.setAttribute("aria-checked", String(b.dataset.value === String(state[b.dataset.type])));
+    b.disabled = !hosting;
+  }
+  const bots = botCount();
+  $("bots").hidden = !hosting && !bots;
+  $("bots-count").textContent = String(bots);
+  $("bots-less").hidden = $("bots-more").hidden = !hosting;
+  $("bots-less").disabled = !bots;
+  $("bots-more").disabled = state.players.length >= seats;
   const need = game === "wolf" ? 5 : 2;
   $("mix").hidden = game !== "wolf";
   if (game === "wolf") $("mix").textContent = mixLine(state.players.length, state.wolves, state.specials);
   $("start").hidden = !hosting;
-  $("start").textContent = game === "wolf" ? "Deal the roles" : "Start game";
+  $("start").textContent = { wolf: "Deal the roles", poker: "Deal the cards" }[game] ?? "Start game";
   $("start").disabled = state.players.length < need;
   const count = `${state.players.length} of ${seats} seats taken.`;
   const start = state.players.length < need ? `You need at least ${need} players.` : hosting ? `You can start with ${need} or more.` : `Waiting for ${host} to start.`;
   const rule = {
     tycoon: state.mode === "quick" ? " A quick game ends at the first bankruptcy." : " A classic game goes on until one player is left, or 90 minutes.",
     ludo: state.mode === "quick" ? " Quick: two pawns each, one already out." : " Classic: four pawns each.",
+    poker: " Everyone starts with 1,000 play chips.",
   }[game];
   $("lobby-hint").textContent = `${count} ${start}${rule ?? ""}`;
+}
+
+/** Candlewick Poker's lobby and results stand in its library. */
+function inLibrary(node) {
+  if (!node.style.getPropertyValue("--po-room")) node.style.setProperty("--po-room", `url("${pokerRoom()}")`);
 }
 
 const bubble = (id) => bubbles.has(id) && el("span", { class: "bubble", "aria-hidden": "true" }, bubbles.get(id).text);
@@ -718,7 +860,10 @@ const bubble = (id) => bubbles.has(id) && el("span", { class: "bubble", "aria-hi
 function renderResults(host) {
   const hosting = state.host === state.you;
   const over = state.phase === "gameOver";
+  $("results").classList.toggle("po", state.game === "poker");
+  $("res-more").replaceChildren();
   if (state.game === "tycoon") renderStandings();
+  else if (state.game === "poker") renderPoker();
   else if (state.game === "ludo") renderLudo();
   else renderScores(over);
   $("next").hidden = !hosting;
@@ -771,6 +916,29 @@ function renderLudo() {
   );
 }
 
+function renderPoker() {
+  const result = pokerResults(state);
+  inLibrary($("results"));
+  $("res-title").textContent = result.title;
+  $("res-sub").textContent = result.sub;
+  document.querySelector("#results .lamps").hidden = true;
+  $("podium").replaceChildren(
+    ...result.rows.map(({ player: p, face, gain, lost, total, place, share }, i) => {
+      const li = el(
+        "li",
+        { class: `place-${i + 1}`, "data-player": p.id },
+        face,
+        el("b", { class: "p-name" }, `${p.name}${p.id === state.you ? " (you)" : ""}`),
+        el("span", { class: `p-gain${lost ? " none" : ""}` }, gain),
+        el("span", { class: "pillar" }, el("strong", {}, total), el("span", {}, place)),
+      );
+      li.style.setProperty("--share", String(share));
+      return li;
+    }),
+  );
+  $("res-more").replaceChildren(el("div", { class: "po-ledge", "aria-hidden": "true" }), ...(result.best ? [el("div", { class: "po-moments" }, result.best, result.biggest)] : []));
+}
+
 /** A small card on the podium; dark when its fuse blew. */
 function smallCard({ v }, dark) {
   const node = cardNode(v, "s", { both: true });
@@ -812,13 +980,25 @@ addEventListener("hashchange", () => {
 });
 
 render();
-try {
-  const saved = JSON.parse(sessionStorage.getItem(SEAT_KEY));
-  // A link to another room beats the seat this tab still remembers.
+
+async function arrive() {
+  // A link to another room beats the seat this device still remembers.
   const invited = cleanCode(location.hash.slice(1));
-  if (saved?.code && saved.token && (!invited || invited === saved.code)) sit(saved);
-} catch {
-  /* nothing to come back to */
+  const wanted = (code) => !invited || invited === code;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(SEAT_KEY));
+    if (saved?.code && saved.token && wanted(saved.code)) return sit(saved);
+  } catch {
+    /* nothing in this tab */
+  }
+  // The tab or the app was closed: go back to the seat, unless someone is on it right now.
+  const table = await findSeat();
+  if (seat) return;
+  if (table && !table.connected && wanted(table.code)) {
+    sit({ code: table.code, token: table.token });
+    return void toast("You’re back at your table.");
+  }
+  // An invite link opens the game with its code filled in.
+  if (invited) openGame(invited);
 }
-// An invite link opens the game with its code filled in.
-if (!seat && cleanCode(location.hash.slice(1))) openGame(cleanCode(location.hash.slice(1)));
+arrive();

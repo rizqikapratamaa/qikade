@@ -1,7 +1,8 @@
 /**
  * Arcade rooms (ADR-0027): guest access by invite code, a live stream per seat and in-room chat.
- * A room plays one game for as long as it lives: Seven Lamps, World Tycoon (ADR-0029), Ludo (ADR-0030)
- * or Wolf Moon (ADR-0031). If its host allows it, players talk by voice through the server (ADR-0032).
+ * A room plays one game for as long as it lives: Seven Lamps, World Tycoon (ADR-0029), Ludo (ADR-0030),
+ * Wolf Moon (ADR-0031) or Candlewick Poker (ADR-0035). The computer can take empty seats in any of them
+ * (ADR-0036). If its host allows it, players talk by voice through the server (ADR-0032).
  *
  * Everything here lives in memory. Nothing is written to SQLite or to disk, and chat text and names are
  * never logged. Voice is passed on as it arrives and kept nowhere. A room is gone when its last player leaves, when nobody has been connected for a
@@ -10,8 +11,11 @@
 import crypto from "node:crypto";
 import type { ServerResponse } from "node:http";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { BOT_NAMES, showTime, think, type Claims } from "./bots.js";
 import { Match, RuleError, TARGETS, canBank, score, type Card } from "./lamps.js";
 import { LUDO_SEATS, Ludo } from "./ludo.js";
+import { POKER_SEATS, PRICES, Poker, ROUNDS } from "./poker.js";
+import { suggest } from "./poker-plan.js";
 import { MODES, TYCOON_SEATS, Tycoon, type Dice, type Mode } from "./tycoon.js";
 import { SPECIALS, WOLF_SEATS, Wolf, specialsFor, wolvesFor, type Chance, type Special } from "./wolf.js";
 
@@ -19,9 +23,11 @@ import { SPECIALS, WOLF_SEATS, Wolf, specialsFor, wolvesFor, type Chance, type S
 export const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 export const CODE_LENGTH = 6;
 export const MAX_SEATS = 8;
-export const GAMES = ["lamps", "tycoon", "ludo", "wolf"] as const;
+export const GAMES = ["lamps", "tycoon", "ludo", "wolf", "poker"] as const;
 export type Game = (typeof GAMES)[number];
-const SEATS: Record<Game, number> = { lamps: MAX_SEATS, tycoon: TYCOON_SEATS, ludo: LUDO_SEATS, wolf: WOLF_SEATS };
+const SEATS: Record<Game, number> = { lamps: MAX_SEATS, tycoon: TYCOON_SEATS, ludo: LUDO_SEATS, wolf: WOLF_SEATS, poker: POKER_SEATS };
+/** Computer players in a room that was opened to play against the computer. */
+const RIVALS: Record<Game, number> = { lamps: 3, tycoon: 3, ludo: 3, wolf: 7, poker: 3 };
 export const MAX_ROOMS = 200;
 export const MAX_ROOMS_PER_IP = 5;
 export const CHAT_KEPT = 50;
@@ -31,6 +37,8 @@ export const BUDDIES = 8;
 /** Chat messages one seat may send within CHAT_WINDOW_MS. */
 const CHAT_BURST = 5;
 const CHAT_WINDOW_MS = 5000;
+/** "I am typing" is passed on at most this often from one seat; pages repeat it every 3 s (ADR-0037). */
+const TYPING_GAP_MS = 1000;
 
 // Voice (ADR-0032). Sizes are base64 characters; 16 kHz ADPCM is about 10,700 of them a second.
 export const VOICE_CHUNK_MAX = 12_000;
@@ -54,22 +62,30 @@ export interface ArcadeTimings {
   dayMs: number; // talk and vote
   verdictMs: number; // the vote's result stays on screen
   huntMs: number; // the Hunter's last shot
+  candleMs: number; // Candlewick Poker: a turn, once the table has shown the last one
+  beatMs: number; // what a computer player's thinking time is counted in
   unusedMs: number; // a room nobody ever connected to
   idleMs: number; // a room with nobody connected
   lobbyMs: number; // a lobby seat that stopped connecting
   sweepMs: number;
   pingMs: number; // keeps proxies from closing a quiet stream (Cloudflare: 100 s)
 }
-export const TIMINGS: ArcadeTimings = { turnMs: 45_000, awayMs: 15_000, buyMs: 20_000, offerMs: 30_000, auctionOpenMs: 20_000, auctionMs: 12_000, dealMs: 30_000, nightMs: 45_000, dayMs: 120_000, verdictMs: 8_000, huntMs: 20_000, unusedMs: 120_000, idleMs: 600_000, lobbyMs: 120_000, sweepMs: 30_000, pingMs: 20_000 };
+export const TIMINGS: ArcadeTimings = { turnMs: 45_000, awayMs: 15_000, buyMs: 20_000, offerMs: 30_000, auctionOpenMs: 20_000, auctionMs: 12_000, dealMs: 30_000, nightMs: 45_000, dayMs: 120_000, verdictMs: 8_000, huntMs: 20_000, candleMs: 30_000, beatMs: 1000, unusedMs: 120_000, idleMs: 600_000, lobbyMs: 300_000, sweepMs: 30_000, pingMs: 20_000 };
 
 interface Seat {
   id: string;
   name: string;
   buddy: number;
   tokenHash: Buffer;
+  /** Played by the computer: no token opens it, and it never has a stream. */
+  bot: boolean;
   stream: ServerResponse | null;
+  /** Their page is in the background or its line dropped (ADR-0034). The seat stays theirs. */
+  away: boolean;
   lastSeen: number;
   sent: number[];
+  /** When the others were last told that this seat is typing; 0 when they think it is not. */
+  typed: number;
   /** Ludo: the colour they sit at, 0-3; -1 when a room of another game has more seats than colours. */
   color: number;
   /** Voice: what this seat may still send. */
@@ -103,11 +119,17 @@ interface Room {
   target: number;
   /** World Tycoon and Ludo: how long the game is. */
   mode: Mode;
+  /** Candlewick Poker: chips for each card left, rounds, and whether four of a kind beats the Twos. */
+  price: number;
+  rounds: number;
+  bombs: boolean;
   /** Wolf Moon: the host's changes to the special roles. */
   specials: Partial<Record<Special, boolean>>;
   /** Everyone who has sat here, so that a game can still name a player who left. */
   roster: Map<string, { name: string; buddy: number }>;
-  match: Match | Tycoon | Ludo | Wolf | null;
+  match: Match | Tycoon | Ludo | Wolf | Poker | null;
+  /** Wolf Moon: what computer players have said out loud. */
+  claims: Claims;
   chat: ChatMessage[];
   chatSeq: number;
   seatSeq: number;
@@ -115,6 +137,9 @@ interface Room {
   lastActive: number;
   timer: NodeJS.Timeout | null;
   deadline: number;
+  /** The next move of a computer player, and the last thing it has already seen happen. */
+  botTimer: NodeJS.Timeout | null;
+  shown: number;
 }
 
 class ArcadeError extends Error {
@@ -141,6 +166,11 @@ export const normalizeCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g
 
 const hash = (token: string) => crypto.createHash("sha256").update(token).digest();
 
+/** Whether the others can count on this seat looking at the table right now. */
+const presence = (s: Seat) => ({ connected: s.bot || (!!s.stream && !s.away), away: s.away, bot: s.bot });
+/** A person who is at the table now. */
+const present = (s: Seat) => !s.bot && !!s.stream && !s.away;
+
 export class Arcade {
   readonly rooms = new Map<string, Room>();
   private sweeper: NodeJS.Timeout;
@@ -166,7 +196,7 @@ export class Arcade {
 
   // ---- rooms and seats ----
 
-  create(name: string, buddy: number, ip = "", game: Game = "lamps") {
+  create(name: string, buddy: number, ip = "", game: Game = "lamps", solo = false) {
     if ([...this.rooms.values()].filter((r) => r.creator === ip).length >= MAX_ROOMS_PER_IP) {
       this.sweep();
       if ([...this.rooms.values()].filter((r) => r.creator === ip).length >= MAX_ROOMS_PER_IP) throw new ArcadeError(429, "too_many_rooms");
@@ -179,9 +209,10 @@ export class Arcade {
     do {
       code = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)]).join("");
     } while (this.rooms.has(code));
-    const room: Room = { code, creator: ip, seats: [], host: "", game, voice: false, speaking: new Map(), target: 200, mode: "classic", specials: {}, roster: new Map(), match: null, chat: [], chatSeq: 0, seatSeq: 0, connectedOnce: false, lastActive: Date.now(), timer: null, deadline: 0 };
+    const room: Room = { code, creator: ip, seats: [], host: "", game, voice: false, speaking: new Map(), target: 200, mode: "classic", price: 10, rounds: 10, bombs: true, specials: {}, roster: new Map(), match: null, claims: [], chat: [], chatSeq: 0, seatSeq: 0, connectedOnce: false, lastActive: Date.now(), timer: null, deadline: 0, botTimer: null, shown: 0 };
     const joined = this.seat(room, name, buddy);
     room.host = joined.seat;
+    if (solo) this.seatBots(room, RIVALS[game]);
     this.rooms.set(code, room);
     return joined;
   }
@@ -189,19 +220,42 @@ export class Arcade {
   join(code: string, name: string, buddy: number) {
     const room = this.room(code);
     if (room.match) throw new ArcadeError(409, "already_started");
-    if (room.seats.length >= SEATS[room.game]) throw new ArcadeError(409, "room_full");
+    const bots = room.seats.filter((s) => s.bot);
+    if (room.seats.length - bots.length >= SEATS[room.game]) throw new ArcadeError(409, "room_full");
+    // A person always finds a chair: the last computer player gives up theirs, and any gives up its name.
+    const same = (s: Seat) => s.name.toLowerCase() === clean(name, NAME_MAX).toLowerCase();
+    const names = bots.filter(same);
+    if (names.length || room.seats.length >= SEATS[room.game]) {
+      const goes = names[0] ?? bots.at(-1)!;
+      room.seats = room.seats.filter((s) => s !== goes);
+    }
     const joined = this.seat(room, name, buddy);
+    if (names.length && room.seats.length < SEATS[room.game]) this.seatBots(room, bots.length);
     this.publish(room);
     return joined;
   }
 
-  private seat(room: Room, rawName: string, buddy: number) {
+  /** Seats computer players, or sends some away, until there are this many or the table is full. */
+  private seatBots(room: Room, count: number) {
+    const people = room.seats.filter((s) => !s.bot);
+    const bots = room.seats.filter((s) => s.bot);
+    const want = Math.min(count, SEATS[room.game] - people.length);
+    for (const s of bots.slice(want)) room.seats.splice(room.seats.indexOf(s), 1);
+    for (let i = bots.length; i < want; i++) {
+      const name = BOT_NAMES.find((n) => !room.seats.some((s) => s.name.toLowerCase() === n.toLowerCase()))!;
+      const taken = (b: number) => room.seats.filter((s) => s.buddy === b).length;
+      const buddy = Array.from({ length: BUDDIES }, (_, b) => b).sort((a, b) => taken(a) - taken(b))[0];
+      this.seat(room, name, buddy, true);
+    }
+  }
+
+  private seat(room: Room, rawName: string, buddy: number, bot = false) {
     const name = clean(rawName, NAME_MAX);
     if (!name) throw new ArcadeError(400, "bad_name");
     if (room.seats.some((s) => s.name.toLowerCase() === name.toLowerCase())) throw new ArcadeError(409, "name_taken");
     const token = crypto.randomBytes(24).toString("base64url");
     const color = [0, 1, 2, 3].find((c) => !room.seats.some((s) => s.color === c)) ?? -1;
-    const seat: Seat = { id: `p${++room.seatSeq}`, name, buddy, tokenHash: hash(token), stream: null, lastSeen: Date.now(), sent: [], color };
+    const seat: Seat = { id: `p${++room.seatSeq}`, name, buddy, tokenHash: hash(token), bot, stream: null, away: false, lastSeen: Date.now(), sent: [], typed: 0, color };
     room.seats.push(seat);
     room.roster.set(seat.id, { name, buddy });
     return { code: room.code, seat: seat.id, token, game: room.game };
@@ -220,7 +274,7 @@ export class Arcade {
   enter(code: string, token: unknown): { room: Room; seat: Seat } {
     const room = this.rooms.get(normalizeCode(code));
     const given = typeof token === "string" && token.length <= 64 ? hash(token) : null;
-    const seat = given && room?.seats.find((s) => crypto.timingSafeEqual(s.tokenHash, given));
+    const seat = given && room?.seats.find((s) => !s.bot && crypto.timingSafeEqual(s.tokenHash, given));
     if (!room || !seat) throw new ArcadeError(401, "not_seated");
     room.lastActive = seat.lastSeen = Date.now();
     return { room, seat };
@@ -243,8 +297,16 @@ export class Arcade {
         room.match = this.deal(room);
         // Whispers of an earlier game are not for this one.
         room.chat = room.chat.filter((m) => m.channel === "all");
+        room.claims = [];
+        room.shown = 0;
         break;
       }
+      case "bots":
+        host();
+        if (room.match) throw new ArcadeError(409, "already_started");
+        if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > SEATS[room.game]) throw new ArcadeError(400, "bad_value");
+        this.seatBots(room, value as number);
+        break;
       case "again":
         // Back to the lobby after a game, so that others can join too.
         host();
@@ -258,6 +320,11 @@ export class Arcade {
         if (typeof value !== "boolean") throw new ArcadeError(400, "bad_value");
         room.voice = value;
         break;
+      case "away":
+        // The page says it goes to the background, or comes back. It keeps the seat and its clock.
+        if (typeof value !== "boolean") throw new ArcadeError(400, "bad_value");
+        seat.away = value;
+        break;
       case "leave":
         this.leave(room, seat);
         return;
@@ -265,6 +332,7 @@ export class Arcade {
         if (room.game === "tycoon") this.actTycoon(room, seat, type, value);
         else if (room.game === "ludo") this.actLudo(room, seat, type, value);
         else if (room.game === "wolf") this.actWolf(room, seat, type, value);
+        else if (room.game === "poker") this.actPoker(room, seat, type, value);
         else this.actLamps(room, seat, type, value);
     }
     this.publish(room);
@@ -275,6 +343,7 @@ export class Arcade {
     if (room.game === "tycoon") return new Tycoon(ids, room.mode, this.luck);
     if (room.game === "ludo") return new Ludo(room.seats.map((s) => ({ id: s.id, color: s.color })), room.mode, this.luck && (() => this.luck!.die()));
     if (room.game === "wolf") return new Wolf(ids, this.specials(room), this.chance);
+    if (room.game === "poker") return new Poker(ids, { price: room.price, rounds: room.rounds, bombs: room.bombs });
     return new Match(ids, room.target, this.newDeck);
   }
 
@@ -380,7 +449,9 @@ export class Arcade {
         room.mode = value as Mode;
       } else {
         if (![0, 1, 2, 3].includes(value as number)) throw new ArcadeError(400, "bad_value");
-        if (room.seats.some((s) => s !== seat && s.color === value)) throw new ArcadeError(409, "colour_taken");
+        const there = room.seats.find((s) => s !== seat && s.color === value);
+        if (there && !there.bot) throw new ArcadeError(409, "colour_taken");
+        if (there) there.color = seat.color; // the computer does not mind
         seat.color = value as number;
       }
       return;
@@ -419,12 +490,41 @@ export class Arcade {
     }
   }
 
+  private actPoker(room: Room, seat: Seat, type: string, value: unknown) {
+    const host = () => {
+      if (room.host !== seat.id) throw new ArcadeError(403, "host_only");
+    };
+    if (type === "price" || type === "rounds" || type === "bombs") {
+      host();
+      if (room.match) throw new ArcadeError(409, "already_started");
+      if (type === "bombs" ? typeof value !== "boolean" : !(type === "price" ? PRICES : ROUNDS).includes(value as number)) throw new ArcadeError(400, "bad_value");
+      Object.assign(room, { [type]: value });
+      return;
+    }
+    const m = room.match;
+    if (!(m instanceof Poker)) throw new ArcadeError(409, "not_started");
+    switch (type) {
+      case "throw":
+        return m.throw(seat.id, value);
+      case "pass":
+        return m.pass(seat.id);
+      case "back":
+        return m.back(seat.id);
+      case "next":
+        host();
+        return m.startRound();
+      default:
+        throw new ArcadeError(400, "bad_action");
+    }
+  }
+
   private leave(room: Room, seat: Seat) {
     room.seats = room.seats.filter((s) => s !== seat);
     seat.stream?.end();
     seat.stream = null;
-    if (!room.seats.length) return this.drop(room);
-    if (room.host === seat.id) room.host = (room.seats.find((s) => s.stream) ?? room.seats[0]).id;
+    const people = room.seats.filter((s) => !s.bot);
+    if (!people.length) return this.drop(room); // the computer does not play on alone
+    if (room.host === seat.id) room.host = (people.find((s) => s.stream) ?? people[0]).id;
     if (room.match) {
       room.match.remove(seat.id);
       // One player is not a game: back to the lobby. A finished board game stays to show who won.
@@ -441,10 +541,27 @@ export class Arcade {
     seat.sent = seat.sent.filter((t) => now - t < CHAT_WINDOW_MS);
     if (seat.sent.length >= CHAT_BURST) throw new ArcadeError(429, "slow_down");
     seat.sent.push(now);
+    seat.typed = 0; // the message itself ends it
+    this.post(room, seat, text, channel);
+  }
+
+  private post(room: Room, seat: Seat, text: string, channel: Channel) {
     const message: ChatMessage = { id: ++room.chatSeq, from: seat.id, name: seat.name, buddy: seat.buddy, text, channel };
     room.chat.push(message);
     if (room.chat.length > CHAT_KEPT) room.chat.shift();
     for (const s of room.seats) if (this.hears(room, s, channel)) send(s, { type: "chat", message });
+  }
+
+  /**
+   * Tells those who would hear this seat that it is typing, or has stopped. Never what is typed, and
+   * nothing is kept for a later connection: pages repeat it, and forget it when it is not repeated.
+   */
+  typing(room: Room, seat: Seat, on: boolean) {
+    const channel = this.channel(room, seat);
+    const now = Date.now();
+    if (on ? now - seat.typed < TYPING_GAP_MS : !seat.typed) return;
+    seat.typed = on ? now : 0;
+    for (const s of room.seats) if (s !== seat && this.hears(room, s, channel)) send(s, { type: "typing", from: seat.id, on });
   }
 
   /** Where what this seat says now goes. Wolf Moon hushes the village while it sleeps. */
@@ -518,11 +635,13 @@ export class Arcade {
     send(seat, { type: "replaced" });
     seat.stream?.end();
     seat.stream = res;
+    seat.away = false;
     room.connectedOnce = true;
     res.on("error", () => {}); // a client that vanished; "close" follows
     res.on("close", () => {
       if (seat.stream !== res) return;
       seat.stream = null;
+      seat.away = true;
       seat.lastSeen = room.lastActive = Date.now();
       if (this.rooms.get(room.code) === room) this.publish(room);
     });
@@ -541,6 +660,7 @@ export class Arcade {
     if (room.game === "tycoon") return this.tycoonSnapshot(room, seat);
     if (room.game === "ludo") return this.ludoSnapshot(room, seat);
     if (room.game === "wolf") return this.wolfSnapshot(room, seat);
+    if (room.game === "poker") return this.pokerSnapshot(room, seat);
     const m = room.match as Match | null;
     return {
       type: "state",
@@ -564,7 +684,7 @@ export class Arcade {
           id: s.id,
           name: s.name,
           buddy: s.buddy,
-          connected: !!s.stream,
+          ...presence(s),
           status: p?.status ?? "in",
           cards: p?.cards ?? [],
           total: p?.total ?? 0,
@@ -611,7 +731,7 @@ export class Arcade {
           id: s.id,
           name: s.name,
           buddy: s.buddy,
-          connected: !!s.stream,
+          ...presence(s),
           color: at,
           cash: p?.cash ?? 0,
           at: p?.at ?? 0,
@@ -644,7 +764,48 @@ export class Arcade {
       notes: m?.notes.slice(-16) ?? [],
       players: room.seats.map((s) => {
         const p = m?.players.find((x) => x.id === s.id);
-        return { id: s.id, name: s.name, buddy: s.buddy, connected: !!s.stream, color: p?.color ?? s.color, pawns: p?.pawns ?? [], captures: p?.captures ?? 0 };
+        return { id: s.id, name: s.name, buddy: s.buddy, ...presence(s), color: p?.color ?? s.color, pawns: p?.pawns ?? [], captures: p?.captures ?? 0 };
+      }),
+    };
+  }
+
+  private suggested = new WeakMap<Poker, { seq: number; ideas: ReturnType<typeof suggest> }>();
+
+  /** Your own cards, and how many the others hold. The hands are open once the round is over. */
+  private pokerSnapshot(room: Room, seat: Seat) {
+    const m = room.match as Poker | null;
+    const mine = m?.waitingFor === seat.id;
+    if (m && mine) {
+      const seq = m.notes.at(-1)?.seq ?? 0;
+      if (this.suggested.get(m)?.seq !== seq) this.suggested.set(m, { seq, ideas: suggest(m) });
+    }
+    return {
+      type: "state",
+      game: room.game,
+      code: room.code,
+      you: seat.id,
+      host: room.host,
+      price: room.price,
+      rounds: room.rounds,
+      bombs: room.bombs,
+      phase: m ? m.phase : "lobby",
+      round: m?.round ?? 0,
+      turn: m?.waitingFor ?? null,
+      pile: m?.pile ? { by: m.pile.by, cards: m.pile.cards, what: m.pile.kind } : null,
+      under: m?.under ?? [],
+      lead: m?.lead ?? null,
+      must: m?.must ?? null,
+      hand: m?.players.find((p) => p.id === seat.id)?.hand ?? [],
+      ...(m && mine && this.suggested.get(m)!.ideas),
+      bill: m?.bill ?? null,
+      places: m?.phase === "gameOver" ? m.places() : [],
+      ...(m?.phase === "gameOver" && { best: m.best, biggest: m.biggest }),
+      msLeft: room.deadline ? Math.max(0, room.deadline - Date.now()) : null,
+      candle: this.timings.candleMs,
+      notes: m?.notes.slice(-16) ?? [],
+      players: room.seats.map((s) => {
+        const p = m?.players.find((x) => x.id === s.id);
+        return { id: s.id, name: s.name, buddy: s.buddy, ...presence(s), chips: p?.chips ?? 0, left: p?.hand.length ?? 0, passed: p?.passed ?? false, won: p?.won ?? 0, idle: (p?.idle ?? 0) > 1 };
       }),
     };
   }
@@ -662,11 +823,11 @@ export class Arcade {
     };
     const face = (id: string) => {
       const s = room.seats.find((x) => x.id === id);
-      return { id, ...(s ?? room.roster.get(id)!), connected: !!s?.stream, gone: !s };
+      return { id, ...(s ?? room.roster.get(id)!), ...(s ? presence(s) : { connected: false, away: false, bot: false }), gone: !s };
     };
     if (!m) {
       const n = room.seats.length;
-      return { ...base, phase: "lobby", specials: this.specials(room), wolves: wolvesFor(n), players: room.seats.map((s) => ({ id: s.id, name: s.name, buddy: s.buddy, connected: !!s.stream })) };
+      return { ...base, phase: "lobby", specials: this.specials(room), wolves: wolvesFor(n), players: room.seats.map((s) => ({ id: s.id, name: s.name, buddy: s.buddy, ...presence(s) })) };
     }
     const me = m.players.find((p) => p.id === seat.id)!;
     const over = m.phase === "gameOver";
@@ -678,12 +839,14 @@ export class Arcade {
       day: m.day,
       winner: m.winner,
       players: m.players.map((p) => {
-        const { name, buddy, connected, gone } = face(p.id);
+        const { name, buddy, connected, away, bot, gone } = face(p.id);
         return {
           id: p.id,
           name,
           buddy,
           connected,
+          away,
+          bot,
           gone,
           alive: p.alive,
           out: p.out,
@@ -710,6 +873,7 @@ export class Arcade {
 
   private publish(room: Room) {
     this.arm(room);
+    this.armBots(room);
     for (const s of room.seats) {
       if (!s.stream) continue;
       const snapshot = this.snapshot(room, s);
@@ -731,6 +895,7 @@ export class Arcade {
   /** What the room's one timer is for: a key that changes when it must restart, and how long it runs. */
   private clock(room: Room): { key: string; ms: number } | null {
     const m = room.match;
+    if (this.paused(room)) return null;
     // Wolf Moon waits for the whole table: its phases have their own length, whoever is connected.
     if (m instanceof Wolf) {
       const c = m.clock;
@@ -738,7 +903,8 @@ export class Arcade {
       return c && { key: c.key, ms: { deal: t.dealMs, night: t.nightMs, day: t.dayMs, verdict: t.verdictMs, hunter: t.huntMs }[c.kind] };
     }
     const id = m?.waitingFor ?? null;
-    const connected = !!room.seats.find((s) => s.id === id)?.stream;
+    const seat = room.seats.find((s) => s.id === id);
+    const connected = !!seat && (seat.bot || !!seat.stream);
     const patient = (ms: number) => (connected ? ms : this.timings.awayMs);
     if (m instanceof Tycoon) {
       const c = m.clock;
@@ -748,8 +914,56 @@ export class Arcade {
       return { key: `${c.key}:${connected}`, ms: patient(c.kind === "buy" ? this.timings.buyMs : c.kind === "offer" ? this.timings.offerMs : this.timings.turnMs) };
     }
     if (!id) return null;
+    if (m instanceof Poker) {
+      // Someone who let the candle burn down twice does not hold the table up a third time.
+      const idle = m.players.find((p) => p.id === id)!.idle > 1;
+      const show = (showTime(m) * this.timings.beatMs) / 1000;
+      return { key: `${id}:${m.notes.at(-1)?.seq ?? 0}:${connected}:${idle}`, ms: show + (idle ? this.timings.awayMs : patient(this.timings.candleMs)) };
+    }
     // Same decision and same connection as before: the clock keeps running.
     return { key: `${id}:${m!.notes.at(-1)?.seq ?? 0}:${connected}`, ms: patient(this.timings.turnMs) };
+  }
+
+  /** Against the computer alone, the table waits for as long as nobody is at it (ADR-0036). */
+  private paused(room: Room) {
+    return room.seats.some((s) => s.bot) && !room.seats.some(present);
+  }
+
+  /** The next move of a computer player, after the time a person would take over it. */
+  private armBots(room: Room) {
+    const m = room.match;
+    const ready = !!m && !this.paused(room);
+    if (room.botTimer) {
+      if (ready) return; // looked at again when it goes off
+      clearTimeout(room.botTimer);
+      room.botTimer = null;
+    }
+    if (!ready || !room.seats.some((s) => s.bot)) return;
+    const table = () => ({
+      match: m,
+      bots: new Set(room.seats.filter((s) => s.bot).map((s) => s.id)),
+      fresh: m.notes.filter((n) => n.seq > room.shown),
+      claims: room.claims,
+      nameOf: (id: string) => room.roster.get(id)?.name ?? "",
+    });
+    const next = think(table());
+    room.shown = m.notes.at(-1)?.seq ?? 0;
+    if (!next) return;
+    room.botTimer = setTimeout(() => {
+      room.botTimer = null;
+      if (room.match !== m) return this.armBots(room);
+      const move = think(table());
+      try {
+        move?.act();
+        const seat = move?.say && room.seats.find((s) => s.id === move.id);
+        if (seat) this.post(room, seat, move.say!, "all");
+      } catch (err) {
+        // The table changed under it: the room's own clock still moves the game on.
+        if (!(err instanceof RuleError)) throw err;
+      }
+      this.publish(room);
+    }, next.beats * this.timings.beatMs);
+    room.botTimer.unref();
   }
 
   /** One timer per room for whoever the game is waiting on. */
@@ -781,7 +995,7 @@ export class Arcade {
     const now = Date.now();
     for (const room of this.rooms.values()) {
       if (!room.match) {
-        const stale = room.seats.filter((s) => !s.stream && room.connectedOnce && now - s.lastSeen > this.timings.lobbyMs);
+        const stale = room.seats.filter((s) => !s.bot && !s.stream && room.connectedOnce && now - s.lastSeen > this.timings.lobbyMs);
         for (const s of stale) this.leave(room, s);
       }
       const limit = room.connectedOnce ? this.timings.idleMs : this.timings.unusedMs;
@@ -796,6 +1010,8 @@ export class Arcade {
   private drop(room: Room) {
     if (room.timer) clearTimeout(room.timer);
     room.timer = null;
+    if (room.botTimer) clearTimeout(room.botTimer);
+    room.botTimer = null;
     for (const s of room.seats) {
       s.stream?.end();
       s.stream = null;
@@ -837,16 +1053,24 @@ export function registerArcadeRoutes(app: FastifyInstance, arcade: Arcade) {
   };
   const enter = (request: FastifyRequest) => arcade.enter((request.params as { code: string }).code, request.headers["x-arcade-token"]);
 
-  const opening = { ...who, properties: { ...who.properties, game: { type: "string", enum: GAMES } } };
+  const opening = { ...who, properties: { ...who.properties, game: { type: "string", enum: GAMES }, solo: { type: "boolean" } } };
   app.post("/api/arcade/rooms", { bodyLimit: 1024, config: limit(10), schema: { body: opening } }, async (request, reply) => {
-    const { name, buddy, game } = request.body as { name: string; buddy: number; game?: Game };
-    return run(reply, () => arcade.create(name, buddy, request.ip, game));
+    const { name, buddy, game, solo } = request.body as { name: string; buddy: number; game?: Game; solo?: boolean };
+    return run(reply, () => arcade.create(name, buddy, request.ip, game, solo));
   });
 
   // The low limit is what makes guessing a code hopeless.
   app.post("/api/arcade/rooms/:code/join", { bodyLimit: 1024, config: limit(20), schema: { body: who } }, async (request, reply) => {
     const { name, buddy } = request.body as { name: string; buddy: number };
     return run(reply, () => arcade.join((request.params as { code: string }).code, name, buddy));
+  });
+
+  // The way back (ADR-0034): is the seat this device remembers still there, and is anyone on it now?
+  app.get("/api/arcade/rooms/:code/seat", { config: limit(60) }, async (request, reply) => {
+    return run(reply, () => {
+      const { room, seat } = enter(request);
+      return { code: room.code, game: room.game, connected: presence(seat).connected };
+    });
   });
 
   app.get("/api/arcade/rooms/:code/events", { config: limit(60) }, async (request, reply) => {
@@ -894,6 +1118,24 @@ export function registerArcadeRoutes(app: FastifyInstance, arcade: Arcade) {
       return run(reply, () => {
         const { room, seat } = enter(request);
         arcade.say(room, seat, (request.body as { text: string }).text);
+        return { ok: true };
+      });
+    },
+  );
+
+  // Every few seconds from each player who writes, so the request log stays out of it.
+  app.post(
+    "/api/arcade/rooms/:code/typing",
+    {
+      bodyLimit: 256,
+      logLevel: "warn",
+      config: limit(600),
+      schema: { body: { type: "object", required: ["on"], additionalProperties: false, properties: { on: { type: "boolean" } } } },
+    },
+    async (request, reply) => {
+      return run(reply, () => {
+        const { room, seat } = enter(request);
+        arcade.typing(room, seat, (request.body as { on: boolean }).on);
         return { ok: true };
       });
     },

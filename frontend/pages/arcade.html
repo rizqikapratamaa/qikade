@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="/css/tycoon.css">
   <link rel="stylesheet" href="/css/ludo.css">
   <link rel="stylesheet" href="/css/wolf.css">
+  <link rel="stylesheet" href="/css/poker.css">
   <link rel="stylesheet" href="/css/login.css">
 </head>
 <body class="arcade-page">
@@ -76,6 +77,10 @@
             <button type="button" class="box-link" id="box-wolf" aria-label="Wolf Moon" aria-pressed="false"></button>
             <span class="stand-cap">Wolf Moon</span>
           </div>
+          <div class="stand stand-box">
+            <button type="button" class="box-link" id="box-poker" aria-label="Candlewick Poker" aria-pressed="false"></button>
+            <span class="stand-cap">Candlewick Poker</span>
+          </div>
           <div class="stand stand-info">
             <div class="info-card" aria-live="polite">
               <h2 id="info-title"></h2>
@@ -121,6 +126,15 @@
               <div class="target">
                 <span id="target-label">Play to</span>
                 <div class="targets" id="targets" role="radiogroup" aria-labelledby="target-label"></div>
+              </div>
+              <div class="target-more" id="target-more"></div>
+              <div class="target bots" id="bots">
+                <span id="bots-label">Computer players</span>
+                <div class="stepper" role="group" aria-labelledby="bots-label">
+                  <button type="button" id="bots-less" aria-label="One computer player fewer">−</button>
+                  <output id="bots-count">0</output>
+                  <button type="button" id="bots-more" aria-label="One more computer player">+</button>
+                </div>
               </div>
               <button type="button" class="key go" id="start">Start game</button>
             </div>
@@ -236,12 +250,16 @@
         <section class="wf-end" id="wf-end" aria-label="Who was who" hidden></section>
       </section>
 
+      <!-- ---------- Candlewick Poker: poker-view.js builds the table ---------- -->
+      <section id="po-table" class="po-table" hidden aria-label="Candlewick Poker"></section>
+
       <!-- ---------- results ---------- -->
       <section id="results" class="results" hidden aria-label="Results">
         <div class="lamps big" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></div>
         <h1 id="res-title"></h1>
         <p id="res-sub"></p>
         <ol class="podium" id="podium"></ol>
+        <div id="res-more"></div>
         <div class="res-acts">
           <button type="button" class="key go" id="next"></button>
           <p id="res-wait"></p>
@@ -252,6 +270,7 @@
     <aside id="chat" class="chat" hidden aria-label="Room chat">
       <header><div><h2 id="chat-title">Chat</h2><span class="chat-note" id="chat-note"></span></div><button type="button" class="btn" id="chat-close">Close</button></header>
       <ol id="chat-log" aria-live="polite"></ol>
+      <div class="typing" id="typing" hidden></div>
       <div class="quick" id="quick"></div>
       <form id="chat-form">
         <label class="sr-only" for="chat-text">Message</label>
@@ -273,6 +292,7 @@
       <div class="buddies" id="buddies" role="radiogroup" aria-labelledby="buddy-label"></div>
       <p class="t-err" id="join-error" role="alert"></p>
       <button type="button" class="key go" id="create">Create a room</button>
+      <button type="button" class="key felt-key" id="solo">Play vs computer</button>
       <div class="by-code">
         <label class="sr-only" for="code">Invite code</label>
         <input id="code" name="code" class="code-field" placeholder="Invite code" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false">

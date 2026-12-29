@@ -11,12 +11,14 @@ import { openManual } from "./manual.js";
 import { toast } from "./toast.js";
 import { sounds } from "./sounds.js";
 import { btn, choice, iconBtn, select, sheet } from "./ui.js";
+import { offerWayBack } from "./way-back.js";
 import { launchCartridge, returnToShelf, installViewTransitionGuards } from "./transitions.js";
 import "./zoom-guard.js";
 
 settings.applyDocumentPrefs();
 installViewTransitionGuards();
 fillIcons();
+offerWayBack();
 
 const main = document.getElementById("library");
 const jump = document.getElementById("jump");

@@ -139,6 +139,32 @@ test("chat reaches the room, is cleaned, limited, and never written down", async
   await again.close();
 });
 
+test("typing is passed on to the others, not too often, and without a word of what is typed", async () => {
+  const host = await create();
+  const guest: Seat = (await join(host.code, "Dita")).json();
+  const [a, b] = [await listen(host), await listen(guest)];
+  await b.until((e) => e.type === "state");
+  const typing = (body: object, token = guest.token) => post(`/api/arcade/rooms/${host.code}/typing`, body, { "x-arcade-token": token });
+  const heard = (l: typeof a) => l.events.filter((e) => e.type === "typing").map((e) => e.on);
+  assert.equal((await typing({ on: false })).statusCode, 200); // nobody thought so: nothing to tell
+  assert.equal((await typing({ on: true })).statusCode, 200);
+  assert.equal((await typing({ on: true })).statusCode, 200); // too soon to repeat
+  assert.deepEqual(await a.until((e) => e.type === "typing"), { type: "typing", from: guest.seat, on: true });
+  await typing({ on: false });
+  await a.until((e) => e.type === "typing" && !e.on);
+  assert.deepEqual(heard(a), [true, false]);
+  assert.deepEqual(heard(b), [], "the one who types is not told");
+  assert.equal((await typing({ on: true }, "wrong")).statusCode, 401);
+  assert.equal((await typing({ on: "yes please" })).statusCode, 400);
+  await new Promise((r) => setTimeout(r, 1100));
+  await typing({ on: true, text: "psst" }); // Fastify drops what the schema does not name
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(heard(a), [true, false, true]);
+  assert.ok(!JSON.stringify(a.events).includes("psst"));
+  await a.close();
+  await b.close();
+});
+
 test("the newest page takes a seat over, and the old one is told", async () => {
   const host = await create();
   const first = await listen(host);
@@ -239,4 +265,39 @@ test("the voice route: a seat token, the host's switch and a bounded body", asyn
   assert.equal((await speak("AAAA")).statusCode, 200);
   assert.equal((await speak("not base64!")).statusCode, 400);
   assert.equal((await speak("A".repeat(12_004))).statusCode, 400);
+});
+
+test("away: the seat is kept, the others see it, and only its token can find the way back", async () => {
+  const host = await create();
+  const friend = (await join(host.code, "Dita")).json() as Seat;
+  const seat = (s: { code: string; token: string }) => t.app.inject({ url: `/api/arcade/rooms/${s.code}/seat`, headers: { "x-arcade-token": s.token } });
+  const a = await listen(host);
+  const b = await listen(friend);
+  // What the host is being told now, not something it was told earlier.
+  const dita = (away: boolean) => a.until((e) => e === a.events.findLast((x) => x.type === "state") && e.players.some((p: any) => p.name === "Dita" && p.away === away && p.connected === !away));
+  await dita(false);
+  assert.deepEqual((await seat(friend)).json(), { code: host.code, game: "lamps", connected: true });
+
+  // The page says it goes to the background: the line is still open, the others see "Away".
+  assert.equal((await act(friend, "away", "yes")).json().error, "bad_value");
+  assert.equal((await act(friend, "away", true)).statusCode, 200);
+  await dita(true);
+  assert.equal((await seat(friend)).json().connected, false);
+
+  // A new connection is a return.
+  await b.close();
+  const c = await listen(friend);
+  await dita(false);
+
+  // A closed page: away too, and the seat is still there to come back to.
+  await c.close();
+  await dita(true);
+  assert.equal((await seat(friend)).json().connected, false);
+  assert.equal((await seat({ ...friend, token: "nope" })).statusCode, 401);
+  assert.equal((await seat({ ...friend, code: "ZZZZZZ" })).statusCode, 401);
+  await a.close();
+});
+
+test("a lobby seat waits five minutes for someone who switched apps", () => {
+  assert.equal(TIMINGS.lobbyMs, 300_000);
 });

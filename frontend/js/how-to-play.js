@@ -1,5 +1,5 @@
 // "How to play" (ADR-0028): steps with a moving picture each, and for Seven Lamps a practice hand at the
-// end. The rules it describes are the server's (backend/src/lamps.ts, tycoon.ts, ludo.ts and wolf.ts):
+// end. The rules it describes are the server's (backend/src/lamps.ts, tycoon.ts, ludo.ts, wolf.ts and poker.ts):
 // change them together.
 
 import { el } from "./api.js";
@@ -8,6 +8,8 @@ import { artNode } from "./art-node.js";
 import { glowOf } from "./lamps-art.js";
 import { BOOSTS, DRAINS, practiceDraw, practiceRisk, practiceStatus } from "./lamps-cards.js";
 import { ludoPawn } from "./ludo-board.js";
+import { cardBack as pokerBack, cardFace, wizard } from "./poker-art.js";
+import { KINDS, cardName } from "./poker-cards.js";
 import { follow } from "./toast.js";
 import { deed, die, icon, pawn, plot } from "./tycoon-view.js";
 import { ROLE_ART, VILLAGE } from "./wolf-art.js";
@@ -269,10 +271,47 @@ const WOLF_STEPS = [
   ["Who is dealt", "The host can switch the Seer, the Guard and the Hunter on or off before dealing.", dealt],
 ];
 
-const GAMES = { lamps: STEPS, tycoon: TYCOON_STEPS, ludo: LUDO_STEPS, wolf: WOLF_STEPS };
+// ---------- Candlewick Poker ----------
+
+/** Card number `rank` (Two = 0 ... Ace = 12) of suit h, d, c or s. */
+const pc = (suit, rank) => "hdcs".indexOf(suit) * 13 + rank;
+const pokerCard = (c) => el("img", { src: c === null ? pokerBack() : cardFace(c), alt: c === null ? "A face-down card" : cardName(c) });
+const thrown = (list, y, x, gap = 78) => list.map((c, i) => at(x + i * gap, y, after(moving("drop po-howto", el("span", {}, pokerCard(c))), i * 0.15)));
+const fullHand = () => [
+  ...Array.from({ length: 13 }, (_, i) => at(24 + i * 31, 210 + Math.abs(i - 6) * 3, after(moving("drop po-howto", el("span", {}, pokerCard([14, 41, 3, 17, 5, 32, 46, 8, 35, 49, 11, 13, 39][i]))), i * 0.06))),
+  ...[60, 213, 366].map((x, i) => at(x, 40, after(moving("drop po-howto", el("span", {}, pokerCard(null))), 0.8 + i * 0.1))),
+  at(0, 380, note("Thirteen cards each. The lowest card starts")),
+];
+const beating = () => [...thrown([pc("c", 5), pc("h", 5)], 50, 60), at(238, 80, after(moving("drop", big("→")), 0.5)), ...thrown([pc("d", 9), pc("s", 9)], 50, 296).map((n) => after(n, 0.8)), at(0, 200, note("A pair only beats a pair, five cards beat five cards")), ...thrown([pc("d", 0), pc("c", 0), pc("h", 0), pc("s", 0)], 232, 95), at(0, 380, note("Two is the highest: Diamonds, Clubs, Hearts, Spades"))];
+const POKER_KINDS = [
+  [3, [pc("d", 3), pc("c", 4), pc("h", 5), pc("s", 6), pc("d", 7)]],
+  [4, [2, 5, 7, 9, 11].map((r) => pc("h", r))],
+  [5, [pc("d", 8), pc("c", 8), pc("h", 8), pc("d", 4), pc("s", 4)]],
+  [6, [...["d", "c", "h", "s"].map((s) => pc(s, 10)), pc("d", 2)]],
+  [7, [4, 5, 6, 7, 8].map((r) => pc("c", r))],
+  [8, [8, 9, 10, 11, 12].map((r) => pc("s", r))],
+];
+const pokerRanks = () => [at(0, 16, el("div", { class: "po-ranks wide" }, POKER_KINDS.map(([kind, cards], i) => after(moving("drop", el("span", {}, KINDS[kind], el("span", {}, cards.map(pokerCard)))), i * 0.12))))];
+const wizardAt = (i, mood, x, y, width) => {
+  const node = el("span", {}, wizard(i, mood));
+  node.style.width = `${width}px`;
+  return at(x, y, node);
+};
+const passing = () => [wizardAt(1, "worry", 50, 110, 96), wizardAt(2, "calm", 202, 60, 96), wizardAt(3, "worry", 354, 110, 96), ...[27, 179, 331].map((x, i) => at(x, i === 1 ? 200 : 250, after(moving("drop", el("span", { class: "demo-key" }, "Pass")), i * 0.4))), at(0, 380, note("Pass, and you sit out until the table is cleared"))];
+const paying = () => [wizardAt(0, "happy", 186, 20, 128), ...thrown([pc("c", 6), pc("h", 11), pc("s", 0)], 210, 60, 60), at(270, 236, after(moving("drop", big("3 × 10")), 0.5)), at(0, 350, note("10 or more cards left pays double, all 13 pays triple"))];
+
+const POKER_STEPS = [
+  ["Empty your hand first", "Everyone gets thirteen cards. The first throw of the game holds the lowest card on the table; after that, whoever won the round starts.", fullHand],
+  ["Beat the throw", "Throw one card, a pair, three of a kind or five cards. The next player needs the same number of cards, and higher.", beating],
+  ["Five-card hands", "A higher kind beats a lower one, from a straight up to a royal flush. As a bomb, four of a kind or better also beats Twos.", pokerRanks],
+  ["Pass or stay", "Cannot or will not beat it? Pass. When everyone else has passed, the last one to throw leads with anything they like.", passing],
+  ["Pay for what you hold", "When someone is out, everyone else pays them for every card left. Most play chips after the last round wins. They are only for play.", paying],
+];
+
+const GAMES = { poker: POKER_STEPS, lamps: STEPS, tycoon: TYCOON_STEPS, ludo: LUDO_STEPS, wolf: WOLF_STEPS };
 
 /**
- * @param {{play: () => void, label: string, game?: "lamps"|"tycoon"|"ludo"|"wolf"}} o  what the button on the last
+ * @param {{play: () => void, label: string, game?: "lamps"|"tycoon"|"ludo"|"wolf"|"poker"}} o  what the button on the last
  * step does, and whose rules to show
  */
 export function openRules({ play, label, game = "lamps" }) {

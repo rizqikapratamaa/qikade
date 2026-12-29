@@ -59,8 +59,9 @@ standalone. Dismissal is stored as `hint.ios` (ADR-0023).
 - `frontend/js/wakelock.js: keepAwake(true)` on game start requests a Screen Wake Lock. It is
   released when the page is hidden and re-acquired when visible. Best effort.
 - `visibilitychange → hidden`: first the **unchanged SRAM flush** (ADR-0013), then `emulator.pause()`,
-  remembering that we paused. On visible, `emulator.play()` runs only if we paused it and there is no
-  open conflict.
+  remembering that we paused. On visible, if we paused it and there is no open conflict, a mouse device
+  runs `emulator.play()`; a touch device opens Pause and waits for Resume. The place is also saved on
+  hiding, and Back opens Pause (ADR-0034).
 
 ### Scaling (`frontend/js/layout.js`, pure and unit-tested)
 
@@ -168,3 +169,4 @@ backgrounding, HUD wiring), `frontend/css/player.css`, `frontend/pages/play.html
 - 2026-11-30: **iPhone sound: `frontend/js/audio-unlock.js`** (imported by the player). WebAudio is muted by the ringer switch unless `navigator.audioSession.type = "playback"` (Safari 16.4+); older Safari gets a looping silent `<audio>` (`frontend/audio/silence.wav`, generated). EmulatorJS' OpenAL `AudioContext` (`EJS_emulator.Module.AL.currentCtx.audioCtx`) is created outside the click and starts suspended, so it is resumed on every `touchend`, `click`, `keydown`, on "Power on" and when the tab becomes visible again. Not verified on a real iPhone at the time of writing.
 - 2026-12-24: short phone bar with 44 px targets, and Pause. **Fixed: the menu was invisible in native fullscreen** (it was outside `#stage`; found by the new e2e test). The edge handle is top-right in portrait too, now that EmulatorJS' menu toggle is hidden (ADR-0012). `reserveTop` is 64 px on touch to match the taller bar.
 - 2026-12-24 (shelf and shell): the handheld shell, one Pause panel instead of the menu, and the boot screen. The side columns are 150 px instead of 176 px and the overlay limit is 68 % instead of 72 %. Pausing is the same with a mouse now. The scaling, mute, load, DS layout and swap buttons and the edge handle left the bar. Shaders and scaling are named by what they do.
+- 2026-12-29: coming back on a touch screen opens Pause; Back opens Pause instead of leaving (ADR-0034).

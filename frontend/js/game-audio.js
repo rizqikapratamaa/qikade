@@ -297,12 +297,71 @@ export const sfx = {
   heart: () => play((t, b) => (tone(b, 62, t, 0.12, { gain: 0.28, slide: 0.7 }), tone(b, 56, t + 0.18, 0.14, { gain: 0.2, slide: 0.7 }))),
   tap: () => play((t, b) => tone(b, 640, t, 0.05, { type: "triangle", gain: 0.07 })),
   flip: () => play((t, b) => (noise(b, t, 0.2, { gain: 0.14, from: 700, to: 4200, q: 0.7 }), tone(b, hz(76), t + 0.17, 0.35, { gain: 0.06 }))),
+
+  // Candlewick Poker (ADR-0035): cards slammed on wood, and bells and glass for the magic.
+  /** n cards hit the table. */
+  slam: (n = 1) =>
+    play((t, b) => {
+      tone(b, 105, t, 0.2, { type: "triangle", gain: 0.2 + n * 0.03, slide: 0.5 });
+      noise(b, t, 0.07, { gain: 0.16 + n * 0.02, from: 1700, q: 1.4 });
+    }),
+  /** What the throw was, from a single (0) to a royal flush (8). */
+  thrown: (kind, highest = false) =>
+    play((t, b) => {
+      const bells = (list, gap, dur, gain = 0.07) => notes(b, t, list, gap, dur, { type: "triangle", gain });
+      if (highest) return void (bells([64, 71, 76, 83, 88], 0.09, 0.9), tone(b, 82, t, 1.2, { gain: 0.16, slide: 0.8 }));
+      [
+        () => {},
+        () => bells([79, 83], 0.09, 0.3),
+        () => bells([76, 79, 84], 0.12, 0.5),
+        () => bells([72, 74, 76, 79, 84], 0.325, 0.5, 0.09),
+        () => (bells([69, 76, 81, 85, 88, 93], 0.16, 0.7), noise(b, t, 1.9, { gain: 0.05, from: 5200, to: 1500, q: 0.8 })),
+        () => (bells([60, 64, 67, 72, 76, 79], 0.15, 0.5, 0.09), tone(b, 98, t + 1.85, 0.4, { type: "triangle", gain: 0.24, slide: 0.6 })),
+        () => {
+          bells([57, 60, 64, 69], 0.28, 1, 0.09);
+          noise(b, t + 0.9, 1.2, { gain: 0.07, from: 300, to: 3800, q: 1 });
+          tone(b, 70, t + 2.13, 0.9, { gain: 0.34, slide: 0.45 });
+          noise(b, t + 2.13, 0.8, { gain: 0.26, from: 2600, to: 120, type: "lowpass" });
+        },
+        () => {
+          for (let k = 0; k < 11; k++) tone(b, 1900 - k * 60, t + k * 0.15, 0.5, { gain: 0.04, slide: 0.35 });
+          bells([69, 73, 76, 81, 85, 88, 93], 0.3, 0.9, 0.08);
+          tone(b, 74, t + 2.2, 0.8, { gain: 0.3, slide: 0.5 });
+        },
+        () => {
+          // The stars light up, the dragon steps out, and the table stands up for it.
+          bells([64, 68, 71, 76, 80, 83], 0.27, 1.1, 0.07);
+          tone(b, 62, t + 2.1, 1.6, { type: "sawtooth", gain: 0.1, slide: 1.7, attack: 0.3 });
+          noise(b, t + 2.1, 1.8, { gain: 0.14, from: 240, to: 1100, q: 1.2 });
+          for (const at of [3.7, 4.95, 6.2]) noise(b, t + at, 0.8, { gain: 0.18, from: 900, to: 2600, q: 0.8 });
+          for (const [i, m] of [64, 68, 71, 76, 80, 83, 88].entries()) tone(b, hz(m), t + 6.55 + i * 0.07, 1.4, { type: "triangle", gain: 0.07 });
+        },
+      ][kind]?.();
+    }),
+  /** Passed: a wand on the rim, twice. */
+  tapped: () =>
+    play((t, b) => {
+      for (const at of [0.3, 0.42]) tone(b, 640, t + at, 0.06, { type: "triangle", gain: 0.12, slide: 0.7 });
+    }),
+  /** The trick goes up in smoke. */
+  swept: () => play((t, b) => (noise(b, t, 0.75, { gain: 0.12, from: 500, to: 3600, q: 1 }), noise(b, t + 0.6, 0.5, { gain: 0.14, from: 2400, to: 300, type: "lowpass" }))),
+  /** Snuff hops to whoever leads. */
+  hops: () =>
+    play((t, b) => {
+      for (const at of [0, 0.3, 0.6]) tone(b, 430, t + at, 0.13, { type: "triangle", gain: 0.1, slide: 1.8 });
+    }),
+  /** One card left. */
+  lastCard: () =>
+    play((t, b) => {
+      notes(b, t, [76, 75, 76, 83], 0.16, 0.5, { type: "square", gain: 0.045 });
+      tone(b, 62, t, 1, { gain: 0.2, slide: 0.8 });
+    }),
 };
 
 // ---------- background music ----------
 
 // Four bars of eighth notes each. `lamps` is a late lounge with a swung brush; `tycoon` is brighter;
-// `ludo` skips along on wooden bars; Wolf Moon has a night (no drums, a low drone, crickets) and a day.
+// `ludo` skips along on wooden bars; `poker` is a slow night in the library; Wolf Moon has a night (no drums, a low drone, crickets) and a day.
 const THEMES = {
   lamps: {
     bpm: 84,
@@ -340,6 +399,21 @@ const THEMES = {
     stabs: [1, 5],
     tune: [77, 81, 84, 86, 84, 81, 79, 89],
     voice: "sine",
+  },
+  poker: {
+    bpm: 72,
+    swing: 0.5,
+    bars: [
+      { bass: [40, 47, 52, 47], chord: [64, 67, 71] },
+      { bass: [36, 43, 48, 43], chord: [64, 67, 72] },
+      { bass: [45, 52, 57, 52], chord: [64, 69, 72] },
+      { bass: [35, 42, 47, 42], chord: [63, 66, 71] },
+    ],
+    stabs: [2, 5],
+    tune: [76, 79, 83, 81, 78, 88, 86, 83],
+    voice: "sine",
+    drums: false,
+    drone: true,
   },
   wolfNight: {
     bpm: 58,

@@ -1508,6 +1508,83 @@ body.in-room .guest-only,
   display: block;
   font-size: var(--fs-xs);
 }
+/* Who is writing (ADR-0037): faces one over the other, then three dots that move as a wave. */
+.typing {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s-2);
+  padding: 0 var(--s-3) var(--s-3);
+}
+.typing[hidden] {
+  display: none;
+}
+.typing .faces {
+  display: flex;
+}
+.typing .face {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: -2px;
+  border-radius: 50%;
+  background: var(--c-bg-2); /* cuts the face below it free */
+  animation: typing-in 220ms cubic-bezier(0.2, 1.4, 0.4, 1) backwards;
+}
+.typing .face + .face {
+  margin-left: -9px;
+}
+.typing .face .buddy {
+  width: 30px;
+  height: 30px;
+}
+.typing .more {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  background: var(--c-surface-2);
+  box-shadow: inset 0 0 0 2px var(--c-bg-2);
+}
+.typing .dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 14px 14px 14px 4px;
+  background: var(--c-surface-2);
+  transform-origin: 0 100%;
+  animation: typing-in 220ms cubic-bezier(0.2, 1.4, 0.4, 1) backwards;
+}
+.typing .dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c-muted);
+  animation: typing-wave 1.2s ease-in-out infinite;
+}
+.typing .dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.typing .dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes typing-wave {
+  0%, 55%, 100% {
+    transform: none;
+    opacity: 0.55;
+  }
+  25% {
+    transform: translateY(-6px);
+    opacity: 1;
+  }
+}
+@keyframes typing-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
 .event {
   color: var(--c-muted);
   font-size: var(--fs-xs);
@@ -2449,10 +2526,11 @@ body.in-room .guest-only,
 .arcade-shelf .info-card {
   width: 380px;
 }
-@media (min-width: 721px) and (max-width: 1100px) {
+@media (min-width: 721px) and (max-width: 1480px) {
   .arcade-shelf {
     flex-wrap: wrap;
     row-gap: var(--s-6);
+    padding-top: clamp(20px, 3.5vh, 48px);
   }
 }
 @media (max-width: 720px) {
@@ -2518,7 +2596,11 @@ body.in-room .guest-only,
   .arcade-shelf { column-gap: clamp(16px, 2.4vw, 32px); }
   .arcade-shelf .box-link { font-size: clamp(9.5px, 0.82vw, 16px); }
 }
-@media (min-width: 721px) and (max-width: 1100px) {
+/* Five boxes and the card beside them on one shelf. */
+@media (min-width: 1481px) {
+  .arcade-shelf .box-link { font-size: clamp(9.5px, 0.68vw, 16px); }
+}
+@media (min-width: 721px) and (max-width: 1480px) {
   .arcade-shelf .stand-box {
     grid-template-rows: auto var(--edge-h);
     background: linear-gradient(var(--c-shelf-top) 0 10px, var(--c-shelf-face) 10px calc(100% - 5px), var(--c-shelf-low) 0) no-repeat bottom / 100% var(--edge-h);
@@ -2627,3 +2709,10 @@ body.in-room .guest-only,
     padding: var(--s-3) var(--s-5);
   }
 }
+
+/* ---------- computer players (ADR-0036) ---------- */
+.target-more { display: contents; }
+.stepper { display: flex; align-items: center; padding: 3px; border-radius: 14px; background: var(--c-felt-2); color: var(--c-felt-ink); }
+.stepper button { width: 46px; min-height: var(--tap); border-radius: 11px; background: var(--c-lamp); color: var(--c-lamp-ink); font: 700 22px / 1 var(--font-display); }
+.stepper button:disabled { background: none; color: var(--c-felt-ink-2); opacity: 0.6; cursor: default; }
+.stepper output { min-width: 40px; text-align: center; font: 700 20px / 1 var(--font-display); }

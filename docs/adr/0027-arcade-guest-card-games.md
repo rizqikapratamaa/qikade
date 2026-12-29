@@ -26,11 +26,13 @@ hook (ADR-0006) still applies to every POST.
 
 | Route | Who | Limit per IP per minute |
 | --- | --- | --- |
-| `POST /api/arcade/rooms` `{name, buddy, game?}` → `{code, seat, token}` | anyone | 10 |
+| `POST /api/arcade/rooms` `{name, buddy, game?, solo?}` → `{code, seat, token}` | anyone | 10 |
 | `POST /api/arcade/rooms/:code/join` `{name, buddy}` → `{code, seat, token}` | anyone | 20 |
 | `GET /api/arcade/rooms/:code/events` (event stream) | seat | 60 |
 | `POST /api/arcade/rooms/:code/action` `{type, value?}` | seat | 600 |
 | `POST /api/arcade/rooms/:code/chat` `{text}` | seat | 240 |
+| `POST /api/arcade/rooms/:code/typing` `{on}` (ADR-0037) | seat | 600 |
+| `GET /api/arcade/rooms/:code/seat` → `{code, game, connected}` (ADR-0034) | seat | 60 |
 
 **State lives in memory only.** Rooms, hands, scores and chat are plain objects in the server process.
 They must never be written to SQLite, to a file or to a log. A room keeps its last 50 messages so that
@@ -38,8 +40,9 @@ a reload can show them; they are gone when the room is dropped or the server res
 are not logged, and the logger redacts `x-arcade-token`.
 
 **Seats, not accounts.** Creating or joining returns a random 24-byte seat token. The server keeps only
-its SHA-256 and compares in constant time. The browser holds it in `sessionStorage` (one seat per tab)
-and sends it in the `x-arcade-token` header, never in a URL. A wrong token and a missing room get the
+its SHA-256 and compares in constant time. The browser holds it in `sessionStorage` (one seat per tab),
+keeps the last one in `localStorage` as a way back (ADR-0034, with the risk), and sends it in the
+`x-arcade-token` header, never in a URL. A wrong token and a missing room get the
 same 401, so only the join route (limit 20/min) reveals whether a code exists.
 
 **Codes.** 6 characters from 31 (no `0 O 1 I L`), made with `crypto.randomInt`. An invite link is
@@ -55,13 +58,13 @@ dependency and no WebSocket. Every change sends each seat a full snapshot; a pin
 every 20 s because Cloudflare closes a quiet connection after 100 s. A second connection for a seat
 replaces the first, which is told (`{type: "replaced"}`) so that it does not reconnect.
 
-**Limits.** 8 seats a room (6 for World Tycoon, 4 for Ludo, 12 for Wolf Moon; ADR-0029 to 0031); 200 rooms in all; 5 open rooms per creating address; names 16 and messages
+**Limits.** 8 seats a room (6 for World Tycoon, 4 for Ludo and Candlewick Poker, 12 for Wolf Moon; ADR-0029 to 0031, 0035); 200 rooms in all; 5 open rooms per creating address; names 16 and messages
 200 characters, with control and direction-override characters removed; 5 messages per seat per 5 s.
 An empty room is dropped after 2 minutes if nobody ever connected, otherwise after 10 minutes. A lobby
-seat that stops connecting is freed after 2 minutes.
+seat that stops connecting is freed after 5 minutes.
 
 **Nobody can stall a table.** In Seven Lamps the server moves on after 45 s, or 15 s if the player it waits for
-is not connected: on their turn it banks for them, and a card they had to aim is thrown away (ADR-0033). Nobody can join a game that has started; "Play again" returns to the lobby.
+is not connected: on their turn it banks for them, and a card they had to aim is thrown away (ADR-0033). A room with computer players stops instead while no person is at it (ADR-0036). Nobody can join a game that has started; "Play again" returns to the lobby.
 
 **The rules of Seven Lamps** (World Tycoon's are in ADR-0029). Players draw or bank. A repeated number
 blows the player's round. Seven number cards in one hand end the round for everyone and add 15. A game
@@ -69,11 +72,11 @@ ends when one player leads at or past 100, 200 or 300. The deck of 125 cards, wh
 a player aims one are in ADR-0033.
 
 **Interface.** Own page and stylesheets, plain ES modules. The front of the page is a shelf with one
-box per game; choosing the selected box, or "Play", opens a dialog with the nickname, the buddy, "Create a room" and "Join with
+box per game; choosing the selected box, or "Play", opens a dialog with the nickname, the buddy, "Create a room", "Play vs computer" (ADR-0036) and "Join with
 code" (an invite link opens it too). Player names and chat reach the DOM only as text nodes. Card and
 buddy drawings are original constant SVG paths. The nickname and buddy are remembered per device
 (ADR-0023). The looping animations are the pictures in the rules dialog and a World Tycoon pawn while
-it walks; the reduced-motion rules in `base.css` stop them. Particles and sound are ADR-0029.
+it walks, and the lanterns and flames of Candlewick Poker (ADR-0035); the reduced-motion rules in `base.css` stop them. Particles and sound are ADR-0029.
 
 ## Alternatives considered
 
@@ -129,3 +132,7 @@ it walks; the reduced-motion rules in `base.css` stop them. Particles and sound 
 - 2026-12-27: the four games and voice chat were deployed; rooms and the voice switch were checked in production. `e2e/arcade.spec.js` is still not run.
 - 2026-12-28: Seven Lamps has a new deck and table (ADR-0033), so the rules, the timeout and the file list here changed. Rooms, codes, seats and chat are unchanged: chat is still kept in memory only. `e2e/arcade.spec.js` runs now and passes in all three browser projects.
 - 2026-12-28: the new Seven Lamps deck was deployed and a round was played in production (ADR-0033).
+- 2026-12-29: away and return (ADR-0034): one more seat route, an `away` action, the last seat also in
+  `localStorage`, and a lobby seat is kept 5 minutes instead of 2.
+- 2026-12-29: a fifth game, Candlewick Poker (ADR-0035), and computer players in every game (ADR-0036): `solo` when a room is made, and the host action `bots`.
+- 2026-12-29: the chat shows who is typing (ADR-0037): one more seat route, nothing stored.

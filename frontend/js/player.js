@@ -26,6 +26,7 @@ import { Controls } from "./controls.js";
 import { Hud } from "./hud.js";
 import { DsTouch, coreLayoutName, dsVideo, bottomScreenRect, CORE_DIMS } from "./ds-touch.js";
 import { installViewTransitionGuards, launchedRom, powerOff, powerOn } from "./transitions.js";
+import { createBackGuard } from "./back-guard.js";
 import { BootScreen, powerBtn } from "./boot.js";
 import { nextFree, StateSlots } from "./states.js";
 import { PausePanel } from "./pause.js";
@@ -65,6 +66,11 @@ let initialSram = null;
 let initialSavedAt = null; // when that in-game save was made
 let controls = null;
 let pausedForBackground = false;
+let lastShot; // the newest picture of the game, for a save made while the page is hidden
+let placeSaved = false; // "auto" holds this moment: the game has not run since
+let placeFrom = Infinity; // no save on leaving before this: the title screen must not replace "auto"
+let restoring = false; // "Continue" is still putting "auto" back
+const SETTLE_MS = 30_000;
 let isDs = false;
 
 const boot = new BootScreen({ exit: () => location.assign(`/?from=${encodeURIComponent(romId)}`) });
@@ -316,6 +322,8 @@ function onGameStart() {
   }, POLL_MS);
   if (rom.autosaveStateSeconds > 0) setInterval(autosaveState, rom.autosaveStateSeconds * 1000);
   keepAwake(true);
+  guard.hold();
+  placeFrom = Date.now() + SETTLE_MS;
   $("hud").hidden = false;
   relayout();
   powerOn(game).then(() => isDs && placeDsOverlay()); // measured mid-move, the overlay would be a dot
@@ -457,10 +465,22 @@ async function undoLastLoad() {
   toast("Back to where you were.");
 }
 
+let placing = Promise.resolve(); // writes of "auto", one at a time and in order
+
+function writeAuto(bytes, picture) {
+  if (picture) lastShot = picture;
+  placing = placing
+    .catch(() => {})
+    .then(async () => {
+      autoEtag = await slots.write("auto", bytes, picture, { etag: autoEtag });
+    });
+  return placing;
+}
+
 /** "auto" is where you stopped: written every minute, and on the way out. Last writer wins. */
 async function savePlace() {
   const { bytes, picture } = await capture();
-  autoEtag = await slots.write("auto", bytes, picture, { etag: autoEtag });
+  await writeAuto(bytes, picture);
 }
 
 let autosaving = false;
@@ -676,6 +696,7 @@ async function openPause(tab = "saves", full = false) {
     await nextFrame();
     const picture = statePicture();
     emu.pause();
+    picture.then((p) => p && (lastShot = p));
     // Encoding takes a moment on a slow phone; the panel does not wait for it.
     frozen = { picture, url: picture.then((p) => p && URL.createObjectURL(p)) };
   }
@@ -740,6 +761,7 @@ function resume() {
   frozen?.url?.then((url) => url && URL.revokeObjectURL(url));
   if (leaving) return; // the picture is still wanted for "auto", and the game stays paused
   frozen = null;
+  placeSaved = false;
   if (!sync.conflict) emu.play();
   focusGame();
   if (!isTouch) hud.show();
@@ -753,15 +775,38 @@ function syncNow() {
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Upload the in-game save, as far as the connection allows. */
+async function settleSram(bytes) {
+  if (bytes) await sync.noteLocal(bytes);
+  while (sync.pending && !sync.conflict && !["offline", "error"].includes(status.state)) await wait(100);
+}
+
 /** The in-game save first, then "auto", so "auto" is never older than the save it holds. */
 async function park() {
   const b = readSram();
   const place = rom.autosaveStateSeconds > 0 ? capture() : null;
-  if (b) await sync.noteLocal(b);
-  while (sync.pending && !sync.conflict && !["offline", "error"].includes(status.state)) await wait(100);
+  await settleSram(b);
   if (sync.conflict || !place) return;
   const { bytes, picture } = await place;
-  autoEtag = await slots.write("auto", bytes, picture, { etag: autoEtag });
+  await writeAuto(bytes, picture);
+}
+
+/**
+ * The page went to the background (Home button, another app) and a phone may close it there: save your
+ * place now, not at the next tick (ADR-0034). The state is taken at once; nothing waits for a frame.
+ */
+function saveAway(sram) {
+  if (leaving || placeSaved || restoring || Date.now() < placeFrom || !(rom.autosaveStateSeconds > 0)) return;
+  let bytes;
+  try {
+    bytes = emu.gameManager.getState().slice();
+  } catch {
+    return;
+  }
+  placeSaved = true;
+  settleSram(sram)
+    .then(() => (sync.conflict ? null : writeAuto(bytes, lastShot)))
+    .catch(() => (placeSaved = false));
 }
 
 /** Back to the shelf: save your place, with a limit and a way out for slow connections. */
@@ -777,6 +822,7 @@ async function exitToShelf() {
     emu.pause();
   }
   panel?.close();
+  await guard.release();
   const leave = btn("Leave anyway", () => {});
   const note = el("div", { class: "park", role: "status" }, icon("save"), el("b", {}, "Saving your place"), el("span", {}, "One moment."), leave);
   leave.hidden = true;
@@ -788,6 +834,7 @@ async function exitToShelf() {
     // Another device saved meanwhile. The dialog is open; after it, the game goes on.
     leaving = false;
     frozen = null;
+    guard.hold();
     return;
   }
   if (fullscreen.isActive()) await fullscreen.exit();
@@ -852,12 +899,20 @@ game.addEventListener("dblclick", () => {
 
 // ---------- leaving / backgrounding ----------
 
+/** Back pauses, and Back again goes on. Leaving stays a choice made in Pause (ADR-0034). */
+const guard = createBackGuard(() => {
+  const open = document.querySelector("dialog[open]");
+  if (!open) return void openPause();
+  if (open.id !== "conflict") open.close(); // two saves: one has to be picked
+});
+
 // Registered before EmulatorJS loads, so these run before its own beforeunload "exit" handler.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") {
     if (started && !sync.conflict) {
       const b = readSram(); // flush first, exactly as before the revamp
       if (b) sync.noteLocal(b);
+      saveAway(b);
     }
     if (started && emu && !emu.paused) {
       emu.pause();
@@ -865,7 +920,11 @@ document.addEventListener("visibilitychange", () => {
     }
   } else if (pausedForBackground) {
     pausedForBackground = false;
-    if (!sync.conflict && !panel && !leaving) emu.play();
+    if (sync.conflict || panel || leaving) return;
+    // On a phone, coming back should not drop you into the action: Pause waits for your Resume.
+    if (isTouch) return void openPause();
+    placeSaved = false;
+    emu.play();
   }
 });
 const unloadFlush = () => {
@@ -1054,6 +1113,7 @@ function start(resumeAuto) {
   state && state.catch(() => {}); // handled below, once the game runs
   boot.show("start");
   if (state) {
+    restoring = true;
     emu.on("start", async () => {
       try {
         const { bytes } = await state;
@@ -1063,6 +1123,7 @@ function start(resumeAuto) {
       } catch {
         toast("Your last session didn’t load, so this is the title screen.", { tone: "bad" });
       }
+      restoring = false;
     });
   }
   game.querySelector(".ejs_start_button").click();

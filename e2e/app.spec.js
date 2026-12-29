@@ -523,3 +523,49 @@ test("DS multi-touch: hold the D-pad and tap the touch screen with another finge
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await expect(page.locator(".ctl-dpad")).toHaveAttribute("data-dirs", "");
 });
+
+test("away from a console game: Back pauses, Home saves your place, a phone waits for Resume", async ({ page }, info) => {
+  test.skip(info.project.name === "iphone-webkit", "emulator boot is checked in Chromium");
+  const touch = info.project.name === "pixel-chromium";
+  await login(page);
+  const id = await romId(page, "gba");
+  await page.goto(`/play/${id}`);
+  await powerOn(page, /Power on|Start at the title screen/);
+  const panel = page.getByRole("dialog", { name: "Paused" });
+  const paused = () => page.evaluate(() => window.EJS_emulator.paused);
+
+  await page.goBack();
+  await expect(panel).toBeVisible();
+  expect(await paused()).toBe(true);
+  await page.goBack();
+  await expect(panel).toBeHidden();
+  await expect.poll(paused).toBe(false);
+  expect(new URL(page.url()).pathname).toBe(`/play/${id}`);
+
+  // Home button, once the game has settled: "auto" is written right away, not at the next minute.
+  const auto = () => page.evaluate((rid) => fetch(`/api/saves/${rid}`).then((r) => r.json()).then((s) => s.saves.find((x) => x.slot === "auto")?.updatedAt ?? 0), id);
+  await page.waitForTimeout(31_000);
+  const before = await auto();
+  const setHidden = (hidden) =>
+    page.evaluate((h) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") });
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => h });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  await setHidden(true);
+  expect(await paused()).toBe(true);
+  await expect.poll(auto, { timeout: 10_000 }).toBeGreaterThan(before);
+  await setHidden(false);
+  if (touch) {
+    await expect(panel).toBeVisible();
+    expect(await paused()).toBe(true);
+    await panel.getByRole("button", { name: "Resume" }).first().click();
+  }
+  await expect(panel).toBeHidden();
+  await expect.poll(paused).toBe(false);
+
+  // Leaving from Pause still works, and Back from the shelf does not get stuck.
+  if (!touch) await page.keyboard.press("Tab");
+  await (await openPause(page)).getByRole("button", { name: "Back to the shelf" }).click();
+  await page.waitForURL((u) => u.pathname === "/", { timeout: 30_000 });
+});

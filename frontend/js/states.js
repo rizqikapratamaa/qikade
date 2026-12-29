@@ -43,7 +43,8 @@ export class StateSlots {
 
   /**
    * Write a slot through the server's If-Match check. Returns the new ETag. With `overwrite` a newer
-   * version in the slot is replaced too; without it, that is an error.
+   * version in the slot is replaced too; without it, that is an error. A `picture` of undefined leaves
+   * the slot's picture as it is (a save made while the page is hidden has none of its own).
    */
   async write(slot, bytes, picture, { etag, from = this.deviceLabel, overwrite = true } = {}) {
     const put = (ifMatch) =>
@@ -55,7 +56,7 @@ export class StateSlots {
     let res = await put(etag ?? "*");
     if (res.status === 412 && overwrite) res = await put(res.headers.get("ETag") ?? "*");
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    await request(`${this.base}/state/${slot}/thumb`, { method: "PUT", headers: { "Content-Type": "image/png" }, body: picture || BLANK }).catch(() => {});
+    if (picture !== undefined) await request(`${this.base}/state/${slot}/thumb`, { method: "PUT", headers: { "Content-Type": "image/png" }, body: picture || BLANK }).catch(() => {});
     return res.headers.get("ETag");
   }
 

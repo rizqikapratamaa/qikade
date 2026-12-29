@@ -106,3 +106,5 @@ phone every dropped frame shows. Accessibility requires respecting reduced-motio
 - 2026-12-26: the arcade gained a particle canvas and a 3D board (ADR-0029). The player page is unchanged and imports neither.
 - 2026-12-26: Ludo and Wolf Moon (ADR-0030, ADR-0031): one-off hops, card turns and a sky fade; no new loop. The player page is unchanged.
 - 2026-12-28: the Seven Lamps table plays one effect per card, all of them finite, with `transform` and `opacity` only; reduced motion shows the result at once (ADR-0033). No new loop. The player page is unchanged.
+- 2026-12-29: Candlewick Poker (ADR-0035) has small loops while its table waits: four lanterns bob and flames flicker, with `transform` only and off with reduced motion. The player page is unchanged.
+- 2026-12-29: the arcade chat has one more loop, three small dots while somebody types (ADR-0037), off with reduced motion. The player page is unchanged.

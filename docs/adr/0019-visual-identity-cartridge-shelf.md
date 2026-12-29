@@ -113,3 +113,4 @@ in `docs/design/shelf-and-shell/`; it is a reference, not served and not part of
 - 2026-12-26: the arcade (ADR-0027) added felt, rim, lamp and card tokens to `tokens.css`. Like paper, they are the same in both themes. Its card and buddy art is original line art.
 - 2026-12-26: a home page for guests, Arcade and Console tabs, and a sign-in dialog on top of the sign-in page (ADR-0028). The account menu no longer has an "Arcade" entry; the tab replaces it.
 - 2026-12-28: the cards of Seven Lamps have printed faces, lit and dark, drawn as SVG by `lamps-art.js` (ADR-0033). The `--card-*` tokens are gone: card colours live with the drawings. `--tone-*`, `--c-aim*` and `--c-lock*` are new.
+- 2026-12-29: Candlewick Poker (ADR-0035) adds one font, Grenze ExtraBold (`grenze-800.ttf`, OFL), for its own titles only. It comes as `ttf`, not from `@fontsource`. The rest of Qikade keeps its two fonts.

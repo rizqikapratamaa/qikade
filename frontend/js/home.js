@@ -6,10 +6,12 @@ import { buddy, cardBack, cardNode, gameBox } from "./arcade-art.js";
 import { accent, cartBody } from "./carts.js";
 import { wireLoginLinks } from "./login-form.js";
 import { applyDocumentPrefs, reducedMotion } from "./settings.js";
+import { offerWayBack } from "./way-back.js";
 import "./zoom-guard.js";
 
 applyDocumentPrefs();
 wireLoginLinks();
+offerWayBack();
 
 // Invented games (ADR-0019): no real titles and no cover art.
 const GAMES = [["gba", "Moss Harbor"], ["nds", "Inkwell Atlas"], ["gbc", "Kite Season"], ["snes", "Saltmarsh Saga"], ["gba", "Night Courier"], ["gb", "Brick Lantern"], ["nes", "Comet Janitor"], ["genesis", "Turbo Cassowary"]];

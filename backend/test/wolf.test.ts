@@ -125,12 +125,14 @@ function room(n: number) {
   const snap = (i: number) => arcade.snapshot(seats[i].room, seats[i].seat) as Snap;
   const say = (i: number, text: string) => arcade.say(seats[i].room, seats[i].seat, text);
   const heard = (i: number) => sent[seats[i].seat.id].filter((e) => e.type === "chat").map((e) => e.message.text);
+  const type = (i: number) => arcade.typing(seats[i].room, seats[i].seat, true);
+  const typists = (i: number) => sent[seats[i].seat.id].filter((e) => e.type === "typing").map((e) => e.from);
   const states = (i: number) => sent[seats[i].seat.id].filter((e) => e.type === "state").length;
-  return { arcade, seats, act, snap, say, heard, states };
+  return { arcade, seats, act, snap, say, heard, type, typists, states };
 }
 
 test("no seat is ever told a role, a choice or a whisper that is not theirs", () => {
-  const { arcade, seats, act, snap, say, heard, states } = room(7);
+  const { arcade, seats, act, snap, say, heard, type, typists, states } = room(7);
   act(0, "start");
   const roles = seats.map((_, i) => snap(i).me.role as Role);
   const index = (role: Role) => roles.indexOf(role);
@@ -139,6 +141,11 @@ test("no seat is ever told a role, a choice or a whisper that is not theirs", ()
   const seer = index("seer");
   assert.throws(() => say(villager, "halo"), /night_quiet/);
   for (let i = 0; i < 7; i++) act(i, "ready");
+
+  // Even that somebody is typing would tell the village who is awake.
+  type(wolves[0]);
+  assert.throws(() => type(villager), /night_quiet/);
+  for (let i = 0; i < 7; i++) assert.equal(typists(i).length, i === wolves[1] ? 1 : 0, `seat ${i} sees a wolf type`);
 
   say(wolves[0], "take the seer");
   assert.throws(() => say(villager, "psst"), /night_quiet/);
@@ -162,6 +169,8 @@ test("no seat is ever told a role, a choice or a whisper that is not theirs", ()
   act(wolves[1], "pick", seats[villager].seat.id);
   act(index("guard"), "pick", seats[seer].seat.id);
   assert.equal(snap(0).phase, "day");
+  type(villager);
+  for (let i = 0; i < 7; i++) assert.ok(!typists(i).includes(seats[villager].seat.id), "the living do not see the dead type");
   say(villager, "it was the wolves");
   for (let i = 0; i < 7; i++) assert.equal(heard(i).includes("it was the wolves"), i === villager);
   say(seer, "morning");

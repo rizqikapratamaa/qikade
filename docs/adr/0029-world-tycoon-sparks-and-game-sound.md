@@ -106,3 +106,4 @@ The shelf and the home page stay silent. The context is suspended while the page
 - 2026-12-26: `game-audio.js` gained tunes and effects for Ludo and Wolf Moon; `fx.js` serves them too (ADR-0030, ADR-0031).
 - 2026-12-26: the music ducks while somebody talks (ADR-0032).
 - 2026-12-28: `fx.js` gained lightning and streams, and `game-audio.js` fourteen effects, for the new cards of Seven Lamps. Its effects moved from `arcade.js` to `lamps-fx.js` (ADR-0033).
+- 2026-12-29: computer players can sit at the board (ADR-0036); `game-audio.js` gained effects and a tune for Candlewick Poker (ADR-0035).

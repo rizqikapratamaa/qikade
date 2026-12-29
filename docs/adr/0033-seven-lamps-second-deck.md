@@ -137,3 +137,4 @@ Sounds are synthesized and follow the room's switches (ADR-0029).
 - 2026-12-28: created, together with the implementation. The sounds have not been checked by ear.
 - 2026-12-28: the other players' cards and the results use the card faces instead of coloured chips.
 - 2026-12-28: deployed. Two guests played a round on the live site, one on a phone-sized screen, with an action card, a blown fuse and a chat line; no page errors. Not yet tried on real phones, and the sounds are still unheard.
+- 2026-12-29: computer players can take seats (ADR-0036). The rules are unchanged.

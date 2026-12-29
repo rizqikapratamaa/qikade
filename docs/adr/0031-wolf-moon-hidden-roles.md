@@ -87,3 +87,5 @@ everyone else.
 - 2026-12-26: created, together with the implementation. Tried in a browser with one real page and
   scripted players. The sound has not been checked by ear, and `e2e/arcade.spec.js` has no case.
 - 2026-12-26: voice chat was added (ADR-0032). It follows the chat channels above, decided by the server.
+- 2026-12-29: computer players can take seats (ADR-0036). The rules are unchanged.
+- 2026-12-29: "is typing" follows the chat channels above (ADR-0037), so the night does not show who is awake.

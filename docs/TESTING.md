@@ -58,6 +58,16 @@ Ludo and Wolf Moon (ADR-0030, ADR-0031): `ludo.test.ts` and `wolf.test.ts` cover
 Wolf Moon, that no seat is sent a role, a choice or a whisper it may not have. By hand: a Ludo room on
 two devices to the results screen; a Wolf Moon room of five or more for one full game, with sound on.
 
+Candlewick Poker (ADR-0035): `poker.test.ts` and `poker-cards.test.js`; `e2e/arcade.spec.js` plays a round. By hand,
+with sound on: a wide window, a phone upright and on its side, turning the phone in the middle of a round; a flush, a full
+house and a bomb; "Skip"; reduced motion; let the candle burn down twice and press "I am back"; play to the results.
+
+Computer players (ADR-0036): `bots.test.ts` plays every game to its end. By hand: "Play vs computer" in each game; send
+the app to the background for a minute (the table must not have moved); let a friend join a full table.
+
+Typing (ADR-0037): `typing.test.js`, `arcade.test.ts` and `wolf.test.ts`. By hand, with three devices: two people type at
+once and the third sees both faces and the dots; one sends, the other clears the field, and the row goes.
+
 Voice (ADR-0032): `voice.test.ts` and `voice-codec.test.js`. By hand, on the real server with two
 devices and headphones: the host turns voice on in the lobby, both tap Mic and hear each other; in Wolf
 Moon the mic closes when night falls, wolves hear only wolves, and a villager hears nothing.
@@ -161,6 +171,17 @@ real multi-touch hardware latency, and haptics.
 4. **The large touch screen layout** (`Hybrid Bottom`): the geometry was measured at 772×384 with a 2 px
    margin. If touches are off by a few pixels there, re-measure.
 5. **Performance on your phone:** melonDS uses WebGL2 and is the heaviest Phase 1 core.
+
+## Away and return (ADR-0034), on a real Android phone and an iPhone
+
+1. **Arcade, Home:** in a game with a second device, press Home. The other sees "Away". Return: the table
+   is current, "Away" is gone.
+2. **Arcade, Back** (or swipe back): "Leave the table?" appears. Back again closes it.
+3. **Arcade, closed app:** swipe the browser or web app away, open Qikade again. The card "Your … table is
+   still open" (or `/arcade` itself) takes you to the same seat.
+4. **Console, Back:** Pause opens; Back again resumes.
+5. **Console, Home:** play for more than 30 s, press Home, return: Pause waits for Resume. Press Home again,
+   close the app, reopen the game: "Continue" goes back to where you were.
 
 ## Manual checklist for the revamp (real devices)
 
