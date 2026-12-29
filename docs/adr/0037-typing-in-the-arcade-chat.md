@@ -60,3 +60,4 @@ readers ("Dita and Bram are typing"), outside the live region, so it is not read
 ## Changelog
 
 - 2026-12-29: created, together with the implementation.
+- 2026-12-29: deployed. Through the production Caddy and Cloudflare the sign reached a second player in about 0.2 s and went with the message.

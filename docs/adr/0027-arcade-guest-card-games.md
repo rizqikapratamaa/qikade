@@ -136,3 +136,4 @@ it walks, and the lanterns and flames of Candlewick Poker (ADR-0035); the reduce
   `localStorage`, and a lobby seat is kept 5 minutes instead of 2.
 - 2026-12-29: a fifth game, Candlewick Poker (ADR-0035), and computer players in every game (ADR-0036): `solo` when a room is made, and the host action `bots`.
 - 2026-12-29: the chat shows who is typing (ADR-0037): one more seat route, nothing stored.
+- 2026-12-29: Candlewick Poker, computer players, away and return and the typing sign were deployed. In production a guest opened a room against the computer, a second joined it by code, chatted and was dealt in, with no console errors.

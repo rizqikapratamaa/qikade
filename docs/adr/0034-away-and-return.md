@@ -92,4 +92,5 @@ origins' scripts away from storage.
 
 ## Changelog
 
-- 2026-12-29: created with the implementation. Not yet deployed or tried on a real phone.
+- 2026-12-29: created with the implementation. Not tried on a real phone.
+- 2026-12-29: deployed. Not tried by hand in production yet.

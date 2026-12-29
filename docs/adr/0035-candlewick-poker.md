@@ -94,3 +94,4 @@ Reduced motion stops them and shows every result at once.
 ## Changelog
 
 - 2026-12-29: created, together with the implementation.
+- 2026-12-29: deployed; a table of two guests and two computer players was dealt and began in production. No full game there, no real phone, and the sound has not been checked by ear.

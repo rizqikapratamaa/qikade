@@ -58,3 +58,4 @@ for a missing city the more money they have; otherwise a full board with every c
 ## Changelog
 
 - 2026-12-29: created, together with the implementation.
+- 2026-12-29: deployed; "Play vs computer" and a friend taking a computer player's seat were checked in production, in Candlewick Poker only.
